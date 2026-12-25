@@ -1,0 +1,200 @@
+# bmad-comms — Suggestions & Self-Healing Backlog
+
+This file lives inside the `/bmad-comms` skill directory (`/Users/vfattakhov/.agents/skills/bmad-comms`).
+It is the self-healing backlog for the command itself: flaws, gaps, confusing behavior, and improvement ideas found by any agent or by the owner while using `/bmad-comms`.
+
+## How to add a suggestion
+
+Append a new ticket under **Open tickets** (use the next unused `BC-NNN` ID):
+
+```markdown
+- [ ] **BC-001** — <short title>
+  - **Date:** YYYY-MM-DD
+  - **Source:** <role or chat, e.g. fixer / tester / orchestrator / user> (optional: agent name, branch)
+  - **Area:** SKILL.md | setup_comms.py | bridge.py | comms.html | PROTOCOL.template.md | TESTER_PROMPT.template.md | other
+  - **Problem:** <what was wrong, confusing, or missing>
+  - **Suggestion:** <concrete change or fix>
+  - **Evidence / context:** <optional: bridge seq, command, log snippet, branch>
+```
+
+## How to resolve a suggestion
+
+When the suggestion is implemented (typically after the owner confirms on a later `/bmad-comms` invocation):
+
+1. Change `- [ ]` to `- [x]`.
+2. Add `- **Resolved:** YYYY-MM-DD — <who / how it was fixed>`.
+3. Move the ticket from **Open tickets** to **Done tickets**.
+
+Never delete tickets — keep the history.
+
+## Open tickets
+
+_None._
+
+## Done tickets
+
+- [x] **BC-014** — Image attach: drag-and-drop images into chat + larger preview card (~2x smaller) after attaching
+  - **Date:** 2026-12-23
+  - **Source:** user (bridge seq 30, branch 261217-agentic-workflows)
+  - **Area:** comms.html
+  - **Problem:** User wants attaching an image to also work by drag-and-drop into the chat (reported/asked as if not working, though a document-level `drop` handler already routes image files to `addImageFiles()` — verify why it fails in the user's browser / Cursor / Finder), and wants the pending preview after attaching to be a larger card instead of the current tiny inline strip; "make it twice smaller" than the large card / full image (wording ambiguous — confirm target size with user, likely ~half of full preview or ~200–300px wide).
+  - **Suggestion:** Ensure drag-and-drop of image files works anywhere over the chat page (and from OS/Finder/Cursor/clipboard), with clear drag-over affordance and errors; restyle `.pending-item` / `.pending-item img` from the small 100×64 inline chip to a larger card preview (e.g. ~200–300px wide / half-size, with name + remove button), keeping layout tidy for multiple images.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-23 (seq 30): "another suggestion: I want the attach image to also work as drag and drop into the chat. and image should show as large card in preview after attached. make it twice smaller". Current code: `scripts/comms.html` has `.pending-item img { max-width: 100px; max-height: 64px }` and a `document` `drop` listener (~line 1134) that already calls `addImageFiles(imageFiles)` for image files.
+  - **Resolved:** 2026-12-24 — sys-admin — `comms.html` attaches images dragged anywhere over the page (Finder/OS/screenshot tools) with a full-page drag-over overlay and clearer errors (unsupported type/size/limit/empty drop); non-image drops still append paths; clipboard paste works anywhere on the page; pending attachments are now ~240px preview cards (160px image, name, remove button) with a 5-image wrap layout; PROTOCOL updated.
+
+- [x] **BC-013** — Replace scrollable multi-select "To" box in comms.html with a compact multi-select dropdown
+  - **Date:** 2026-12-23
+  - **Source:** user (bridge seq 15, branch 261217-agentic-workflows)
+  - **Area:** comms.html
+  - **Problem:** The `To` recipient control is `<select id="toSelect" multiple size="2">`, which renders as a small scrollable list box. The user dislikes the scrollable box: wants a proper dropdown with multiple selections, and when several recipients are selected show them inline (e.g. comma-joined, wrapping to a couple of lines) instead of a scroll box.
+  - **Suggestion:** Replace `<select multiple size="2">` with a custom dropdown (button/trigger showing selected recipients comma-joined, wrapping for multiple lines, with a chevron) that opens a checkbox list popover for multi-select; close on outside click/Esc; keep exclusivity handling for `all`/`both`/`user`, the `toSelect` value collection used by send, and accessibility (aria-expanded, keyboard toggle). Update the related focus/blur handlers (lines ~1200–1218) accordingly.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-23 (seq 15): "the field to send the messages to in the HTML is just a scrolled box. I want it to be a drop-down with multiple selections instead of being a scrolled box... when several are selected, show them in a couple of lines by the commas... add this to the suggestion of the bmad-comms command." Current markup: `scripts/comms.html` line 429 `<select id="toSelect" multiple size="2">`.
+  - **Resolved:** 2026-12-24 — sys-admin — `comms.html` now uses a compact multi-select dropdown: trigger button showing selected recipients (comma-joined, wrapping) with chevron, checkbox popover that closes on outside click/Esc, exclusivity for `all`, `all` cannot be unchecked to empty; hidden `toSelect` keeps the send payload logic unchanged; `renderAgents` defers option updates only while the popover is open; PROTOCOL updated.
+
+- [x] **BC-015** — Tester browser handling: never navigate away the persistent comms.html chat tab
+  - **Date:** 2026-12-24
+  - **Source:** user (tester chat) + tester, branch 261208-competitor-inv
+  - **Area:** SKILL.md | TESTER_PROMPT.template.md | PROTOCOL.template.md
+  - **Problem:** A tester agent opening an external site (stage Control Room) with browser navigation and no explicit new tab reused the existing comms.html tab, displacing the chat. The user requires the chat tab to stay persistent: external sites must always open in a brand-new tab.
+  - **Suggestion:** Document in TESTER_PROMPT / PROTOCOL: record the chat tab (viewId) at join; for any external URL create a new tab first (`browser_tabs` action `new`) and navigate only that tab; never navigate the chat tab; if the chat tab was ever displaced, reopen the chat URL in a new tab immediately and treat that new tab as the persistent chat tab.
+  - **Evidence / context:** Tester rail-entry spike 2026-12-24 (bridge seq 20): `browser_navigate` to control-room.eep-dev.eogresources.com reused the comms tab; user corrected in tester chat; chat reopened in a new tab and Control Room work kept in its own tab.
+  - **Resolved:** 2026-12-24 — sys-admin — `TESTER_PROMPT.template.md` (Step 1: record persistent chat tab viewId, open chat URL in a new tab if missing; Step 3: "Browser tabs — the chat tab is persistent" rules; Rules), `PROTOCOL.template.md` (Tester browser tabs subsection, tester role row, Rules), and `SKILL.md`/command file document: never navigate the chat tab, always open external sites in a brand-new tab, reopen chat URL in a new tab if displaced.
+
+- [x] **BC-016** — Accurate online presence (offline when not subscribed) + orchestrator can kick/disconnect agents
+  - **Date:** 2026-12-24
+  - **Source:** user (bridge seq 32)
+  - **Area:** comms.html | bridge.py | SKILL.md | PROTOCOL.template.md
+  - **Problem:** The sidebar shows agents as online based on `last_seen` within 60s even when they are not actually subscribed/listening (e.g. an agent that joined but whose `wait` listener is gone, or finished its turn). Also there is no way for the orchestrator to kick an agent out of the bridge or ask it to disconnect; agents don't voluntarily disconnect.
+  - **Suggestion:** Track real subscription state: e.g. require `bridge.py wait` to heartbeat a "listening" status (or set `status: idle` when `wait` returns/times out and agent doesn't re-arm) and only show online when the agent is actively waiting; agents not subscribed should show offline. Add a leave/disconnect flow: `bridge.py leave --as <role>` (or `send --status disconnect` handler in agents) that marks the agent offline/removes it from the online roster and announces it. Let the orchestrator request disconnection (e.g. `send --from orchestrator --to <role> --status kick` or a new `disconnect`/`kick` status); receiving agents then stop listening and send `leave`/`session_done` voluntarily. Document the kick/disconnect protocol and UI treatment.
+  - **Evidence / context:** User instruction to sys-admin 2026-12-24 (bridge seq 32): agents not subscribed to comms should not be shown online; orchestrator should be able to kick them out or ask them to disconnect so they disconnect voluntarily.
+  - **Resolved:** 2026-12-24 — sys-admin — Accurate presence: `bridge.py wait` sets status `listening` + heartbeats it every ~15s, sets `active` when returning a message, restores `idle`/previous status on timeout; `comms.html` shows green only for fresh `listening`, amber for `active`, grey for idle/offline/kicked, receipts treat kicked as offline. Kick/disconnect: urgent `kick`/`disconnect` statuses restricted to orchestrator/sys-admin/user and a specific role; `record_message` marks targets `kicked` immediately; kicked `wait` exits 3 printing the kick record; agents stop listening and `leave` voluntarily; UI status option, dashed kicked card, docs in SKILL/PROTOCOL/TESTER_PROMPT/command. Smoke-tested.
+
+- [x] **BC-017** — Agents must save chat/task files inside their own bridge directory, not bare /tmp
+  - **Date:** 2026-12-24
+  - **Source:** user (bridge seq 142)
+  - **Area:** SKILL.md | PROTOCOL.template.md | bridge.py | orchestrator instructions
+  - **Problem:** While a chat is going on, agents save instructions/temp files into the shared temp directory (`/tmp`, e.g. `/tmp/foo.json`, `/tmp/chart-schedule-socket-server.log`) instead of the chat's own bridge directory. Files should live in the bridge directory for that chat (e.g. `/tmp/bmad-comms-<branch>/`), so each chat keeps its own namespace and cleanup is scoped to the conversation.
+  - **Suggestion:** Document in SKILL.md (sys-admin/fixer/tester/orchestrator roles) and PROTOCOL.template.md that any file saved during a chat must go under `<BRIDGE_DIR>/` (e.g. `<BRIDGE_DIR>/artifacts/` or `<BRIDGE_DIR>/tmp/`); when the orchestrator assigns a task, it should explicitly tell agents to save files there, not in bare `/tmp`. Consider having `bridge.py` expose the bridge dir via env/printed path for scripts and/or a helper subdir convention.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-24 (bridge seq 142): "when the files are being saved into the temporary directory when this communication chat is going on, the agents need to save those files in their own respective directory of their chat ... bmad-comms and the name of the branch ... whenever the orchestrator gives that task to save, save it there, not in just regular temporary directory."
+  - **Resolved:** 2026-12-24 — sys-admin — `bridge.py path [--mkdir <subdir>]` prints/creates paths inside the bridge dir; `setup_comms.py` creates `<BRIDGE_DIR>/artifacts/` and prints `artifacts_dir=`; SKILL.md (role guidance + rules), PROTOCOL.template.md (Files, Rules, orchestrator responsibility), TESTER_PROMPT.template.md, and the command file require agents to save chat/task files under `<BRIDGE_DIR>/artifacts/<role>/`, `tmp/`, or `screenshots/`, never bare `/tmp`, and orchestrators to instruct this when assigning work.
+
+- [x] **BC-018** — Per-participant color assigned on join, shown on sidebar cards and message sender chips
+  - **Date:** 2026-12-24
+  - **Source:** user (bridge seq 160)
+  - **Area:** comms.html | bridge.py | PROTOCOL.template.md | SKILL.md
+  - **Problem:** Every participant has the same neutral styling, so it is hard to tell at a glance who is who in the message stream (e.g. orchestrator → tester vs tester → another role vs join/login notices).
+  - **Suggestion:** Assign each participant a distinct color when they join (stable per role, e.g. hashed from role name or fixed palette persisted in `state.json`), render that color on the participant card in the left sidebar, and use the same color for the sender name/chip in each message and for `from → to` indicators so identity is visually consistent. Ensure new roles get an unused palette color and colors stay stable across joins/restarts; keep contrast/readability in light and dark themes.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-24 (bridge seq 160): "have every participant of the chat have kind of its own color, especially where the messages are happening ... whenever somebody logs in, the agent needs to be assigned one of the colors ... reflected on the participant's cards on the left side, and also the same color needs to be in the chip in the messages."
+  - **Resolved:** 2026-12-24 — sys-admin — `bridge.py` assigns a stable palette color on join (`AGENT_PALETTE`, hashed role + unused color preference), persisted as `agents[role].color` and reused on resume/rejoin/restart; `comms.html` maps it to light/dark contrast-safe CSS vars `--agent-c0..c11` (hash fallback for pre-existing entries), shown as sidebar card left border/name, sender chip, and `from → to` role labels; PROTOCOL/SKILL/command documented.
+
+- [x] **BC-004** — Participants sidebar rewrote innerHTML every second on "seen" ticker change (perceived page refresh)
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html
+  - **Problem:** `renderAgents()` rebuilt `agentsEl.innerHTML` whenever the rendered HTML string changed, and the "seen Xs ago" relative-time text changes on every 1s poll. That rewrote the sidebar DOM every second, which looked like the page refreshed and dropped text selections (and the rendered bridge copy in `/tmp/bmad-comms` also predated the earlier dropdown/select fixes).
+  - **Suggestion:** Keep the sidebar DOM stable: compute a structural signature (role, name, status, workspace, online) and rebuild innerHTML only when it changes; on ticker-only changes update the `.seen` text node in place (only when the text differs). Re-render the bridge's `comms.html` from the skill template.
+  - **Evidence / context:** User asked sys-admin on 2026-12-23 (bridge seq 74) to rebuild the live bridge HTML and fix the every-second refresh. Fixed in `scripts/comms.html` (`lastAgentsSig` + `.seen` in-place update); `/tmp/bmad-comms/comms.html` re-rendered from the template (port 8765) and served live.
+  - **Resolved:** 2026-12-23 — sys-admin (skill source updated; bridge HTML re-rendered without touching state/log)
+
+- [x] **BC-001** — Support listening / wake-up while agents are busy (interrupt & redirect mid-task)
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** SKILL.md | PROTOCOL.template.md | bridge.py
+  - **Problem:** Agents only receive bridge messages when their current turn ends and they return to the `bridge.py wait` listener (or check `read`/`log`). While an agent is actively working (editing code, running tests, waiting on long commands), it is not listening: it will not see or react to new messages and cannot be stopped mid-task to implement something else. Messages are not lost — they stay in `state.json`/`log.jsonl` — but the agent wakes up only after its current turn yields.
+  - **Suggestion:** Design and document a mid-task delivery/wake-up mechanism. Options to evaluate:
+    1. **Watcher with Monitor** — run `bridge.py wait` (or a `log.jsonl` tail) under the Claude Code `Monitor` tool so each incoming message is emitted as an event notification that can wake the agent, instead of a one-shot background Bash `wait`.
+    2. **PostToolUse hook** — a Claude Code hook that checks for unread bridge messages after each tool call and injects them as context, so a busy agent sees a new message between tool calls and can pause/switch tasks.
+    3. **Checkpointing protocol** — document that long tasks must be split into steps and the agent should call `bridge.py read` / `log --tail` between steps, not only at the end.
+    4. **Interrupt / pause statuses** — add an explicit urgent status (e.g. `interrupt`, `pause`, `redirect`) that raises priority, plus a role-handover flow (`session_done` → new instruction) so a user can stop an agent and reassign it.
+    5. **User hard-interrupt fallback** — document that the user can press Esc / send a new prompt in the busy agent's session (or use cross-session `SendMessage`) to stop it immediately and redirect; the agent should then `bridge.py read` to catch up.
+  - **Evidence / context:** User question on 2026-12-23. `cmd_wait` in `bridge.py` only returns when a matching message arrives or times out; there is no urgent/interrupt flag. Background Bash task notifications are delivered at turn boundaries, not mid-turn.
+  - **Resolved:** 2026-12-23 — sys-admin — `bridge.py` adds urgent statuses (`interrupt`/`pause`/`redirect`) with queue-jump priority in `wait` and `--compact`; SKILL/PROTOCOL/command document checkpointing, Monitor watcher loop, optional PostToolUse hook, role handover, and user hard-interrupt fallback; urgent statuses added to `comms.html`.
+
+- [x] **BC-002** — Multi-select recipient ("To") dropdown in comms.html (send to several roles at once)
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html | bridge.py | PROTOCOL.template.md | SKILL.md
+  - **Problem:** The user wants the `To` dropdown in `comms.html` to be a multi-select so one message can be sent to multiple specific roles at once (e.g. `["fixer","tester"]`), shown as multiple recipients in the message UI and stored in the underlying record. As-is, `to` is a single string everywhere: the HTML sends `toSelect.value` (string); `bridge.py` `validate_recipient()` validates one string (`validate_role(recipient)` would fail/TypeError on a list); `cmd_wait()` filters with `entry.get("to") not in (as_agent, "all", "both")`, which never matches a list, so targeted multi-recipient messages would never wake any agent; `comms.html` `messageHtml()` compares `entry.to === "all" || entry.to === "both"` and would render a raw array. Existing `state.json`/`log.jsonl` records and the protocol document `to` as a string.
+  - **Suggestion:** If implemented: accept an array (or comma-separated list) for `to` in `record_message()`/`validate_recipient()` (validate each role; allow `all`/`both`/`user` semantics), normalize stored form (e.g. keep `to` as array or comma-joined string plus `to_list` for backward compatibility), update `cmd_wait()` to match when `as_agent in to` (or `to` contains `all`/`both`), update `messageHtml()` to render joined role names (e.g. `→ fixer, tester`) and the badge, update the HTML `<select multiple>` + `toSelect.selectedOptions`, and document the new `to` shape in PROTOCOL.template.md and SKILL.md.
+  - **Evidence / context:** User asked sys-admin on 2026-12-23 (bridge seq 80) whether making the recipient dropdown multi-select (array) would break anything; review of `scripts/comms.html` and `scripts/bridge.py` shows it would break routing/storage as-is, so it was logged here instead of implemented immediately.
+  - **Resolved:** 2026-12-23 — sys-admin — `bridge.py` accepts role lists/comma lists for `to`, validates/normalizes (single string or array), and `wait` matches lists; `comms.html` uses a multi-select To dropdown with exclusivity handling and renders joined recipients; SKILL/PROTOCOL updated.
+
+- [x] **BC-003** — Clickable participants sidebar to filter chat messages by selected participants
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html
+  - **Problem:** The user wants to click participants in the left sidebar (one by one, multi-select) so their cards change color to indicate "selected", and the chat shows only messages from/to the selected participants; there should be a way to clear the selection (a deselect button or clicking empty space in the sidebar) so all messages show again.
+  - **Suggestion:** Make each `.agent` card toggle-selectable (add `selected` class + highlight color, e.g. accent border/background), keep a `selectedRoles` Set (multi-select, one by one). Filter rendered messages to those where `from` or `to` matches a selected role (handle `user`, `all`/`both`, system/join messages, and `to` being an array per BC-002). Add a "Show all / Clear selection" button and clear selection when clicking empty sidebar area (not on a card), restoring the full message list. Persist selection across polls (re-apply selected class in `renderAgents`, don't lose it when the sidebar re-renders each second). Consider showing a small "filtering by: X, Y" indicator in the chat header and keeping the unread/new-entry scroll behavior.
+  - **Evidence / context:** User asked sys-admin on 2026-12-23 (bridge seq 84) to add this as a suggestion. Current comms.html renders all messages in `appendEntries()` without any filter, and `.agent` cards are non-interactive `<div>`s.
+  - **Resolved:** 2026-12-23 — sys-admin — `comms.html` participant cards are clickable multi-select filters (highlighted selected state persists across renders), filters messages by from/to/all/both/system/user and array recipients, adds Show all button + empty-sidebar clear + header filter indicator, and preserves message DOM/scroll behavior.
+
+- [x] **BC-005** — Attach screenshots/images to chat messages in comms.html
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html | bridge.py | PROTOCOL.template.md | SKILL.md
+  - **Problem:** The user wants to be able to attach screenshots to messages sent from the `comms.html` chat so agents can see them (e.g. paste from clipboard, drag-and-drop, or file picker). Currently the composer only accepts plain text and `/api/send` stores a JSON record with no attachment field.
+  - **Suggestion:** Add image attachment support: accept clipboard paste (Ctrl/Cmd+V of an image), drag-and-drop, and/or a file picker in the composer; upload via a new endpoint (e.g. `POST /api/attach`) or inline base64 in the message payload; store files under `<BRIDGE_DIR>/attachments/` with a size limit and safe filenames (e.g. `att-<seq>-<name>.png`); add an `attachments` field (list of relative paths/metadata) to records in `state.json`/`log.jsonl`; render thumbnails/links in `messageHtml()` with click-to-enlarge; mention attachments in `cmd_wait` output / PROTOCOL so agents can open them; document size limits and that local files stay in the bridge temp dir; keep text-only messages unchanged for backward compatibility.
+  - **Evidence / context:** User asked sys-admin on 2026-12-23 (bridge seq 97) to add screenshot attachment support as a suggestion. Current `comms.html` composer is text-only and the bridge server only exposes `/api/state`, `/api/log`, `/api/send`, `/api/health`.
+  - **Resolved:** 2026-12-23 — sys-admin — `bridge.py` adds `POST /api/attach` + `GET /attachments/<file>`, stores png/jpeg/gif/webp under `<BRIDGE_DIR>/attachments/` (5 MB each, max 5/message), records `attachments` metadata in state/log and surfaces it in `wait`; `comms.html` supports paste/drop/file-picker uploads, pending previews/removal, thumbnails, and click-to-enlarge lightbox; PROTOCOL/SKILL updated.
+
+- [x] **BC-006** — Drag a file from the Cursor IDE explorer into the comms.html chat to attach it
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html | bridge.py | PROTOCOL.template.md | SKILL.md
+  - **Problem:** The user wants to drag a file from Cursor's file explorer directly into the chat page (`comms.html`) to give agents a reference to that file. Cursor (Electron) exposes the dragged item as `text/uri-list` (`file:///path`) or `text/plain` path, not as a readable `File`; the browser cannot read local file contents from a `file://` URI. Per user clarification (seq 105), the goal is NOT to upload/read/copy the file — just to get the file path into the chat message as a reference for the agents; showing the dropped file path is enough.
+  - **Suggestion:** Minimal client-only change in `comms.html`: on `drop`/`dragover`, prevent default and read `dataTransfer.getData("text/uri-list")` (decode `file://` URL to a local path) or fallback `text/plain`; append the path to the message textarea (or send a message containing the path, e.g. as a code span) so the user can add instructions and send it. Optionally normalize/display the path nicely and support dropping multiple files as multiple paths. No server endpoint, upload, copy, or sensitive-file filtering needed — the path is just text in the message (agents on the same machine can open it). Optionally document in PROTOCOL/SKILL that dropped paths are plain message text. Keep BC-005 separate if real image attachments are wanted later.
+  - **Evidence / context:** User asked sys-admin on 2026-12-23 (seq 103) whether dragging a file from Cursor IDE into comms.html is viable, then clarified (seq 105) that a path-only reference in the message is sufficient. Client-only drop handler reading path from `dataTransfer` is sufficient; no server-side file reading required.
+  - **Resolved:** 2026-12-23 — sys-admin — `comms.html` drop handler reads `text/uri-list`/`text/plain`, decodes `file://` paths (multi-file/newline supported), and appends local path references to the textarea without uploading or copying; documented in SKILL/PROTOCOL.
+
+- [x] **BC-007** — Orchestrator role also includes orchestrating the development servers
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** SKILL.md | bmad-comms command | PROTOCOL.template.md
+  - **Problem:** The orchestrator role description only says "coordinate; assign/receive story tasks, relay decisions, keep scope aligned; don't implement code unless the user asks." In practice the user expects the orchestrator to also orchestrate the development servers — mostly the UI dev server (like now), and sometimes the Python server that the UI server communicates with (start/stop/restart, check ports/health, coordinate restarts with tester/fixer so runs are not disrupted).
+  - **Suggestion:** Document in SKILL.md (orchestrator role guidance), the slash-command file, and PROTOCOL.template.md roles table that the orchestrator is responsible for managing the development servers: keep the UI dev server and any companion Python server up, check health/ports, restart them when needed, and coordinate with tester/fixer before restarting during active test runs. Add a short "Dev servers" note in the orchestrator role description.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-23 (bridge seq 112): "Put in the suggestions... the fact that the orchestrator, their role, one of their roles is also to orchestrate the development servers. Most of the times it's a UI server, like now, but sometimes it's also the Python server that communicates with the UI server."
+  - **Resolved:** 2026-12-23 — sys-admin — SKILL.md role guidance, `/bmad-comms` command file, and PROTOCOL.template.md roles table now state the orchestrator manages the UI dev server and companion Python server (health/ports/start-stop-restart, coordinate with tester/fixer before restarts).
+
+- [x] **BC-008** — Orchestrator must not relay other agents' reports (user already sees them in chat) — **needs implementation**
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** SKILL.md | bmad-comms command | PROTOCOL.template.md
+  - **Problem:** The orchestrator currently repeats/relays messages that other agents report to it, even though the user can already see all bridge messages in the shared chat UI.
+  - **Suggestion:** Specify in SKILL.md / command / PROTOCOL that the orchestrator must not relay or echo other agents' reports back to the user; it should only send its own coordination/decisions/instructions, since the human sees every agent message in the chat.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-23 (bridge seq 116): "orchestrator should not relay the messages or that the other agents report to it, because I can see it in the chat. So specify that in list of suggestions as one line and that needs to be implemented."
+  - **Resolved:** 2026-12-23 — sys-admin — SKILL.md, `/bmad-comms` command file, PROTOCOL.template.md, and Rules now forbid the orchestrator from relaying/echoing other agents' reports to the user because the human sees every bridge message.
+
+- [x] **BC-009** — Auto-expose global `~/.agents/commands/*.md` as Claude Code slash commands (symlink into `~/.claude/commands`)
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** bmad-comms command / setup_comms.py / SKILL.md / docs
+  - **Problem:** Global commands live in `~/.agents/commands/` (e.g. `bmad-comms.md`, `babysit-pr.md`, `tester-fixer-bridge.md`, plus unlinked ones like `debug-cursor.md`, `redesign-ui.md`, `tour-changes.md`), but Claude Code only discovers slash commands under `~/.claude/commands/`. Only some are symlinked there; the rest are not recognized/auto-completed. The user has been invoking them as plain text (e.g. `/bmad-comms` typed as string or instructions) and agents understood it, but they should be properly registered as slash commands.
+  - **Suggestion:** Add a small global-sync step (e.g. in `setup_comms.py` or a tiny script/doc note) that ensures every `~/.agents/commands/*.md` is symlinked into `~/.claude/commands/<name>.md` (skip existing non-symlink files or warn about stale copies; support `--check`/`--dry-run`). Alternatively symlink the whole directory if supported. Document in SKILL.md / command files that commands can be invoked via slash autocomplete or plain text, and that `~/.agents/commands` is the single source of truth.
+  - **Evidence / context:** User question to sys-admin on 2026-12-23 (bridge seq 121). Current state: `~/.claude/commands/bmad-comms.md -> ~/.agents/commands/bmad-comms.md` symlink exists; `debug-cursor.md`, `redesign-ui.md`, `tour-changes.md` are separate copies in `~/.claude/commands`, and `~/.claude/skills/bmad-comms` is already a symlink to `~/.agents/skills/bmad-comms`.
+  - **Resolved:** 2026-12-23 — sys-admin — added `scripts/sync_commands.py` with `--check`/`--dry-run` to symlink `~/.agents/commands/*.md` into `~/.claude/commands/` without overwriting existing non-symlink files; `setup_comms.py` runs it by default (`--skip-command-sync` opt-out); docs updated. Existing non-symlink copies (`debug-cursor.md`, `redesign-ui.md`, `tour-changes.md`) are reported as conflicts and left untouched.
+
+- [x] **BC-010** — Render links in chat messages as clickable blue underlined links
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html
+  - **Problem:** Agent messages containing URLs or markdown-style links are rendered as plain escaped text (`esc(entry.message)` in `messageHtml()`), so they are not clickable and not highlighted.
+  - **Suggestion:** Auto-linkify URLs (`https://`, `http://`) and markdown links `[text](url)` in message bodies, rendering `<a href=... target="_blank" rel="noopener noreferrer">` styled blue with underline (e.g. `var(--accent)` + `text-decoration: underline`), safe against XSS (escape text first, restrict protocols to http/https). Optionally style file paths/code spans distinctly. Apply to both agent and user messages (and details JSON if practical).
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-23 (bridge seq 124): links or words wrapped as links sent by agents should be highlighted blue, underlined, and clickable.
+  - **Resolved:** 2026-12-23 — sys-admin — `comms.html` linkifies http(s) URLs and `[text](url)` markdown links in message bodies/details with escaped text, restricted protocols, `target="_blank" rel="noopener noreferrer"`, and accent blue underlined styling.
+
+- [x] **BC-011** — Seen/read receipts (WhatsApp/Telegram-style checkmarks) for chat messages
+  - **Date:** 2026-12-23
+  - **Source:** user
+  - **Area:** comms.html | bridge.py | PROTOCOL.template.md
+  - **Problem:** The chat UI does not show whether an agent has seen/consumed a message. The user wants a WhatsApp/Telegram-style indicator (checkmarks/notification) per message showing when the message has been seen — typically when the agent has started acting in its chat.
+  - **Suggestion:** Track per-recipient read cursor in the bridge state: have `cmd_wait` update `state.json` `agents[role].last_seq` (currently it only writes `.last_seq_<role>` file and `touch_agent_locked` updates `last_seen`, not `last_seq`) whenever it consumes a message / advances cursor. In `comms.html`, for each message show delivery/seen state against recipient(s): e.g. sent (one grey check), delivered/listening (one check), seen/processed (blue double check) based on `last_seq >= msg.seq` for the addressed role(s) (or any/all for `all`). Add a tooltip with timestamp/role. Keep it cheap in the 1s poll so the sidebar/message DOM isn't rewritten (update check classes in place).
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-23 (bridge seq 126). Current record `cmd_wait` writes `.last_seq_<role>` and `state.json` agents have `last_seq` set at join; `messageHtml()` renders no receipt state.
+  - **Resolved:** 2026-12-23 — sys-admin — `bridge.py wait` updates `state.json` `agents[role].last_seq` whenever the cursor advances; `comms.html` renders sent/delivered/seen checkmarks per message with per-role tooltips and updates them in place during polling.
+
+- [x] **BC-012** — `setup_comms.py` reused a healthy server running stale `bridge.py` code after skill updates
+  - **Date:** 2026-12-23
+  - **Source:** sys-admin (found while implementing BC-001..011)
+  - **Area:** setup_comms.py
+  - **Problem:** `ensure_server()` returned any healthy server on the recorded port. When the skill's `bridge.py`/`comms.html` changed, `setup_comms.py` copied the new files into the bridge dir but kept the old running server process, so new API endpoints (e.g. `/api/attach`, multi-recipient validation) were missing while the new HTML expected them.
+  - **Suggestion:** Record a hash of the copied `bridge.py` in `.server_code_hash`; on reuse, if the hash is missing or differs, stop the recorded bridge server (only if its process command matches `bridge.py serve`) and start a fresh one.
+  - **Resolved:** 2026-12-23 — sys-admin — `setup_comms.py` now stores `.server_code_hash`, reuses only matching-code servers, and safely restarts a stale recorded server before rendering/starting.

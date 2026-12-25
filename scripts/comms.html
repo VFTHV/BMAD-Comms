@@ -1,0 +1,1520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bmad-comms</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --panel: #ffffff;
+    --panel-2: #f0f2f5;
+    --text: #1b1f24;
+    --muted: #667085;
+    --border: #d9dee5;
+    --accent: #2563eb;
+    --accent-ink: #ffffff;
+    --user-bubble: #dbeafe;
+    --agent-bubble: #ffffff;
+    --join-bg: #eef2f7;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --off: #98a2b3;
+    --danger: #dc2626;
+    /* Per-participant palette (assigned on join; index matches bridge.py AGENT_PALETTE). */
+    --agent-c0: #1d4ed8;
+    --agent-c1: #15803d;
+    --agent-c2: #7e22ce;
+    --agent-c3: #c2410c;
+    --agent-c4: #be185d;
+    --agent-c5: #0f766e;
+    --agent-c6: #b91c1c;
+    --agent-c7: #4338ca;
+    --agent-c8: #a16207;
+    --agent-c9: #0e7490;
+    --agent-c10: #4d7c0f;
+    --agent-c11: #a21caf;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1216;
+      --panel: #171b21;
+      --panel-2: #1d232b;
+      --text: #e6eaf0;
+      --muted: #9aa4b2;
+      --border: #2b333e;
+      --accent: #60a5fa;
+      --accent-ink: #0f1216;
+      --user-bubble: #1e3a5f;
+      --agent-bubble: #1b2129;
+      --join-bg: #1a2028;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --off: #64748b;
+      --danger: #f87171;
+      --agent-c0: #60a5fa;
+      --agent-c1: #4ade80;
+      --agent-c2: #c084fc;
+      --agent-c3: #fb923c;
+      --agent-c4: #f472b6;
+      --agent-c5: #2dd4bf;
+      --agent-c6: #f87171;
+      --agent-c7: #818cf8;
+      --agent-c8: #fbbf24;
+      --agent-c9: #22d3ee;
+      --agent-c10: #a3e635;
+      --agent-c11: #e879f9;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    font-size: 15px;
+    margin: 0;
+    letter-spacing: 0.02em;
+  }
+  header .pill {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 10px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  header .filter-pill {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  header .path {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 45vw;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    display: inline-block; background: var(--off); margin-right: 6px;
+  }
+  .dot.on { background: var(--ok); }
+  .dot.busy { background: var(--warn); }
+  .dot.err { background: var(--danger); }
+  main {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+  aside {
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+    padding: 14px 12px;
+    overflow-y: auto;
+  }
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px 4px;
+  }
+  aside h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin: 0;
+  }
+  .clear-filter {
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+  }
+  .sidebar-hint { margin: 8px 4px 0; }
+  .agent {
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--agent-color, var(--border));
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background: var(--panel-2);
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  .agent:hover { border-color: var(--accent); border-left-color: var(--agent-color, var(--accent)); }
+  .agent.selected {
+    border-color: var(--accent);
+    border-left-color: var(--agent-color, var(--accent));
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: color-mix(in srgb, var(--accent) 17%, var(--panel-2));
+  }
+  .agent.selected .role { color: var(--accent); }
+  .agent.kicked { border-style: dashed; border-left-style: solid; }
+  .agent .name { font-weight: 600; display: flex; align-items: center; gap: 6px; color: var(--agent-color, var(--text)); }
+  .agent .role { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .agent .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .agent.offline { opacity: 0.62; }
+  section.chat {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  #messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .empty {
+    color: var(--muted);
+    text-align: center;
+    margin: auto;
+    max-width: 420px;
+  }
+  .msg {
+    max-width: min(760px, 88%);
+    border: 1px solid var(--border);
+    background: var(--agent-bubble);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  .msg.hidden { display: none; }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--user-bubble);
+    border-color: transparent;
+  }
+  .msg.agent { align-self: flex-start; }
+  .msg.system {
+    align-self: center;
+    max-width: 92%;
+    background: var(--join-bg);
+    border-style: dashed;
+    padding: 5px 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .msg-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 3px;
+    font-size: 12px;
+  }
+  .msg-head .sender { font-weight: 700; color: var(--text); }
+  .msg-head .sender.chip {
+    color: var(--agent-color, var(--text));
+    background: color-mix(in srgb, var(--agent-color, var(--muted)) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--agent-color, var(--muted)) 50%, transparent);
+    border-radius: 999px;
+    padding: 0 8px;
+  }
+  .msg-head .to { color: var(--muted); }
+  .msg-head .to .to-role { color: var(--agent-color, var(--muted)); font-weight: 600; }
+  .msg-head .time { color: var(--muted); margin-left: auto; font-family: var(--mono); font-size: 11px; }
+  .receipt {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: -0.12em;
+    cursor: default;
+  }
+  .receipt.sent { color: var(--off); }
+  .receipt.delivered { color: var(--muted); }
+  .receipt.seen { color: var(--accent); font-weight: 700; }
+  .badge {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0 7px;
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--panel-2);
+  }
+  .badge.status-fix_requested, .badge.status-blocked, .badge.status-question, .badge.status-needs_info { color: var(--danger); }
+  .badge.status-interrupt, .badge.status-pause, .badge.status-redirect {
+    color: var(--danger);
+    border-color: var(--danger);
+    font-weight: 700;
+  }
+  .badge.status-kick, .badge.status-disconnect {
+    color: var(--danger);
+    border-color: var(--danger);
+    font-weight: 700;
+  }
+  .badge.status-passed, .badge.status-fix_done, .badge.status-answer { color: var(--ok); }
+  .badge.status-instruction, .badge.status-testing, .badge.status-fixing, .badge.status-update { color: var(--accent); }
+  .msg-body { white-space: pre-wrap; }
+  .msg-body a, .msg details a {
+    color: var(--accent);
+    text-decoration: underline;
+    font-weight: 500;
+  }
+  .msg details { margin-top: 6px; font-size: 12px; }
+  .msg summary { cursor: pointer; color: var(--muted); }
+  .msg pre {
+    margin: 6px 0 0;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+  }
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .attachment {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 3px;
+    max-width: 220px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 11px;
+  }
+  .attachment img {
+    max-width: 220px;
+    max-height: 160px;
+    object-fit: contain;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    cursor: zoom-in;
+  }
+  .attachment span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+  }
+  .composer {
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .composer.drag-over {
+    outline: 2px dashed var(--accent);
+    outline-offset: -4px;
+  }
+  .composer-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .composer label { font-size: 12px; color: var(--muted); }
+  select, textarea, button {
+    font: inherit;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+  }
+  select { min-width: 110px; }
+  select[multiple] { min-width: 150px; min-height: 48px; padding: 3px 6px; }
+  .to-multiselect { position: relative; display: inline-block; }
+  .to-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 130px;
+    max-width: min(420px, 60vw);
+    text-align: left;
+    line-height: 1.3;
+  }
+  .to-trigger .to-label { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+  .to-trigger .chevron { flex: none; font-size: 10px; color: var(--muted); transition: transform 0.12s ease; }
+  .to-trigger[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+  .to-popover {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 4px);
+    z-index: 60;
+    min-width: 220px;
+    max-width: min(340px, 80vw);
+    max-height: 260px;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    padding: 4px;
+  }
+  .to-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .to-option:hover, .to-option:focus-within { background: var(--panel-2); }
+  .to-option input { margin: 0; }
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border: 2px dashed var(--accent);
+    pointer-events: none;
+  }
+  .drop-overlay .drop-hint {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  }
+  textarea {
+    width: 100%;
+    min-height: 58px;
+    max-height: 180px;
+    resize: vertical;
+    background: var(--panel);
+  }
+  textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { cursor: pointer; }
+  button.attach-button { font-size: 12px; }
+  button.send {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: none;
+    padding: 8px 18px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  button.send:disabled { opacity: 0.5; cursor: default; }
+  .pending-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .pending-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 240px;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px;
+    background: var(--panel-2);
+    font-size: 11px;
+  }
+  .pending-item img {
+    width: 100%;
+    height: 160px;
+    object-fit: contain;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .pending-item .pending-name {
+    max-width: 100%;
+    padding-right: 20px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .pending-item .remove-pending {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    line-height: 1;
+    border-radius: 50%;
+    font-weight: 700;
+    color: var(--danger);
+    background: var(--panel);
+  }
+  .hint { font-size: 11px; color: var(--muted); }
+  .error { color: var(--danger); font-size: 12px; min-height: 16px; }
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(0, 0, 0, 0.78);
+    cursor: zoom-out;
+  }
+  .lightbox img {
+    max-width: 95vw;
+    max-height: 92vh;
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    aside {
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 8px 10px;
+      align-items: center;
+    }
+    .sidebar-head { margin: 0; }
+    aside h2 { display: none; }
+    .sidebar-hint { display: none; }
+    .agent { margin-bottom: 0; min-width: 150px; }
+    header .path { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>bmad-comms</h1>
+  <span class="pill" id="sessionPill">session: —</span>
+  <span class="pill"><span class="dot" id="connDot"></span><span id="connLabel">connecting…</span></span>
+  <span class="pill filter-pill" id="filterPill" hidden></span>
+  <span class="path" id="bridgePath"></span>
+</header>
+<main>
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <h2>Participants</h2>
+      <button type="button" class="clear-filter" id="clearFilterButton" title="Clear participant filter" hidden>Show all</button>
+    </div>
+    <div id="agents"></div>
+    <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Dot: green = listening, amber = working, grey = offline.</div>
+  </aside>
+  <section class="chat">
+    <div id="messages"><div class="empty">No messages yet. Say something below — every message is written to <code>log.jsonl</code> and <code>state.json</code> and wakes listening agents.</div></div>
+    <form class="composer" id="composer">
+      <div class="composer-row">
+        <label for="toTrigger">To</label>
+        <div class="to-multiselect" id="toMultiselect">
+          <button type="button" id="toTrigger" class="to-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="toPopover" title="Select one or more recipients">
+            <span class="to-label" id="toTriggerLabel">all agents</span>
+            <span class="chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="to-popover" id="toPopover" role="group" aria-label="Recipients" hidden></div>
+          <select id="toSelect" multiple hidden aria-hidden="true" tabindex="-1">
+            <option value="all" selected>all agents</option>
+          </select>
+        </div>
+        <label for="statusSelect">Type</label>
+        <select id="statusSelect">
+          <option value="message">message</option>
+          <option value="question">question</option>
+          <option value="instruction">instruction</option>
+          <option value="update">update</option>
+          <option value="answer">answer</option>
+          <option value="fix_requested">fix_requested</option>
+          <option value="passed">passed</option>
+          <option value="blocked">blocked</option>
+          <option value="fix_done">fix_done</option>
+          <option value="session_done">session_done</option>
+          <option value="interrupt">interrupt (urgent)</option>
+          <option value="pause">pause (urgent)</option>
+          <option value="redirect">redirect (urgent)</option>
+          <option value="kick">kick (urgent, disconnects role)</option>
+        </select>
+        <button type="button" class="attach-button" id="attachButton" title="Attach image(s)">Attach image</button>
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+      </div>
+      <div class="pending-attachments" id="pendingAttachments" hidden></div>
+      <textarea id="messageInput" placeholder="Type a message for the agents… (Enter to send, Shift+Enter for newline). Paste/drop images to attach; drop a file path to reference it."></textarea>
+      <div class="composer-row">
+        <button type="submit" class="send" id="sendButton">Send</button>
+        <span class="hint">Sent as <code>from: user</code>. Listening agents wake when addressed or broadcast.</span>
+        <span class="error" id="errorText"></span>
+      </div>
+    </form>
+  </section>
+</main>
+<div class="drop-overlay" id="dropOverlay" hidden><div class="drop-hint">Drop to attach images or insert file paths</div></div>
+<div class="lightbox" id="lightbox" hidden><img id="lightboxImg" alt="Attachment preview"></div>
+<script>
+(() => {
+  const DEFAULT_PORT = "__DEFAULT_PORT__";
+  const API_BASE = location.protocol === "file:" ? `http://127.0.0.1:${DEFAULT_PORT}` : "";
+  const $ = (id) => document.getElementById(id);
+  const sidebar = $("sidebar");
+  const messagesEl = $("messages");
+  const agentsEl = $("agents");
+  const clearFilterButton = $("clearFilterButton");
+  const filterPill = $("filterPill");
+  const toSelect = $("toSelect");
+  const toTrigger = $("toTrigger");
+  const toTriggerLabel = $("toTriggerLabel");
+  const toPopover = $("toPopover");
+  const dropOverlay = $("dropOverlay");
+  const statusSelect = $("statusSelect");
+  const input = $("messageInput");
+  const composer = $("composer");
+  const sendButton = $("sendButton");
+  const attachButton = $("attachButton");
+  const fileInput = $("fileInput");
+  const pendingEl = $("pendingAttachments");
+  const lightbox = $("lightbox");
+  const lightboxImg = $("lightboxImg");
+  const errorText = $("errorText");
+  const connDot = $("connDot");
+  const connLabel = $("connLabel");
+  const sessionPill = $("sessionPill");
+  const bridgePath = $("bridgePath");
+
+  const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+  const MAX_PENDING_ATTACHMENTS = 5;
+  const ALLOWED_IMAGE_MIMES = new Set([
+    "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp",
+  ]);
+  // Light-theme hex values assigned by bridge.py (AGENT_PALETTE); mapped to
+  // theme-aware CSS vars --agent-c0..c11.
+  const AGENT_PALETTE = [
+    "#1d4ed8", "#15803d", "#7e22ce", "#c2410c", "#be185d", "#0f766e",
+    "#b91c1c", "#4338ca", "#a16207", "#0e7490", "#4d7c0f", "#a21caf",
+  ];
+  let agentColors = {};
+  let lastSeq = 0;
+  let knownAgents = [];
+  let initialLoad = true;
+  let hadError = false;
+  let lastToOptionsHtml = "";
+  let pendingToOptions = null;
+  let toPopoverOpen = false;
+  let lastToSelection = ["all"];
+  let dragDepth = 0;
+  let lastAgentsSig = "";
+  let pollInFlight = false;
+  const selectedParticipants = new Set();
+  const pendingAttachments = [];
+  let pendingSeq = 0;
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+
+  const fmtTime = (iso) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  };
+
+  const relTime = (iso) => {
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return "unknown";
+    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 5) return "now";
+    if (s < 60) return `${s}s ago`;
+    if (s < 3600) return `${Math.round(s / 60)}m ago`;
+    return `${Math.round(s / 3600)}h ago`;
+  };
+
+  // Presence (BC-016): online only while the agent is actually subscribed
+  // (`bridge.py wait` running -> status "listening" + fresh heartbeat).
+  const isOnline = (agent) => {
+    if (!agent || agent.status !== "listening") return false;
+    const t = Date.parse(agent.last_seen || "");
+    return !Number.isNaN(t) && Date.now() - t < 45_000;
+  };
+
+  // Working/busy: wait returned a message and the agent is processing it
+  // (not subscribed right now, so not "online").
+  const isBusy = (agent) => {
+    if (!agent || agent.status !== "active") return false;
+    const t = Date.parse(agent.last_seen || "");
+    return !Number.isNaN(t) && Date.now() - t < 300_000;
+  };
+
+  const hashColorIndex = (role) => {
+    let h = 0;
+    for (const ch of String(role || "")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+    return h % AGENT_PALETTE.length;
+  };
+
+  const agentColorVar = (role) => {
+    const hex = agentColors[role] || AGENT_PALETTE[hashColorIndex(role)];
+    const idx = AGENT_PALETTE.indexOf(hex);
+    if (idx >= 0) return `var(--agent-c${idx})`;
+    return /^#[0-9a-fA-F]{3,8}$/.test(String(hex || "")) ? hex : "var(--muted)";
+  };
+
+  const setConnection = (ok, label) => {
+    connDot.classList.toggle("on", ok);
+    connDot.classList.toggle("err", !ok);
+    connLabel.textContent = label;
+  };
+
+  const parseRecipients = (to) => {
+    if (Array.isArray(to)) return to.map((part) => String(part)).filter(Boolean);
+    if (typeof to === "string") {
+      return to.split(",").map((part) => part.trim()).filter(Boolean);
+    }
+    return [];
+  };
+
+  const formatRecipients = (to) => {
+    const parts = parseRecipients(to);
+    if (!parts.length) return "everyone";
+    if (parts.some((part) => part === "all" || part === "both")) return "everyone";
+    return parts.join(", ");
+  };
+
+  const linkify = (text) => {
+    const raw = String(text ?? "");
+    const re = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/g;
+    let out = "";
+    let last = 0;
+    let match;
+    while ((match = re.exec(raw)) !== null) {
+      out += esc(raw.slice(last, match.index));
+      if (match[1] !== undefined && match[2] !== undefined) {
+        out += `<a href="${esc(match[2])}" target="_blank" rel="noopener noreferrer">${esc(match[1])}</a>`;
+      } else {
+        let url = match[3];
+        let trailing = "";
+        const punct = url.match(/[.,;:!?]+$/);
+        if (punct) {
+          trailing = punct[0];
+          url = url.slice(0, -punct[0].length);
+        }
+        while (url.endsWith(")")) {
+          const opens = (url.match(/\(/g) || []).length;
+          const closes = (url.match(/\)/g) || []).length;
+          if (opens >= closes) break;
+          trailing = ")" + trailing;
+          url = url.slice(0, -1);
+        }
+        out += `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>${esc(trailing)}`;
+      }
+      last = match.index + match[0].length;
+    }
+    out += esc(raw.slice(last));
+    return out;
+  };
+
+  const selectedToValues = () =>
+    Array.from(toSelect.selectedOptions).map((option) => option.value);
+
+  const renderToPopover = () => {
+    const selected = new Set(selectedToValues());
+    toPopover.innerHTML = Array.from(toSelect.options).map((option) => {
+      const value = option.value;
+      return `<label class="to-option" title="${esc(option.textContent)}">
+        <input type="checkbox" value="${esc(value)}" ${selected.has(value) ? "checked" : ""}>
+        <span>${esc(option.textContent)}</span>
+      </label>`;
+    }).join("");
+    const label = selected.has("all")
+      ? "all agents"
+      : Array.from(selected)
+          .map((value) => {
+            const option = Array.from(toSelect.options).find((opt) => opt.value === value);
+            return option ? option.textContent : value;
+          })
+          .join(", ");
+    toTriggerLabel.textContent = label || "all agents";
+    toTrigger.title = `Recipients: ${label || "all agents"}`;
+  };
+
+  const setToSelection = (values, { syncUi = true } = {}) => {
+    const active = document.activeElement;
+    const keepFocus = Boolean(syncUi && toPopoverOpen && active && toPopover.contains(active));
+    const focusValue = keepFocus ? active.value : null;
+    const wanted = new Set(values);
+    Array.from(toSelect.options).forEach((option) => {
+      option.selected = wanted.has(option.value);
+    });
+    lastToSelection = selectedToValues();
+    if (!lastToSelection.length) {
+      Array.from(toSelect.options).forEach((option) => {
+        if (option.value === "all") option.selected = true;
+      });
+      lastToSelection = ["all"];
+    }
+    if (syncUi) {
+      renderToPopover();
+      if (keepFocus) {
+        const again = Array.from(toPopover.querySelectorAll('input[type="checkbox"]'))
+          .find((el) => el.value === focusValue);
+        if (again) again.focus();
+      }
+    }
+  };
+
+  const applyToOptions = (html, roles) => {
+    const current = selectedToValues();
+    toSelect.innerHTML = html;
+    const valid = current.filter((value) => value === "all" || roles.includes(value));
+    setToSelection(valid.length ? valid : ["all"], { syncUi: false });
+    lastToOptionsHtml = html;
+    pendingToOptions = null;
+    renderToPopover();
+  };
+
+  const setToPopoverOpen = (open) => {
+    toPopoverOpen = Boolean(open);
+    toPopover.hidden = !toPopoverOpen;
+    toTrigger.setAttribute("aria-expanded", toPopoverOpen ? "true" : "false");
+    if (toPopoverOpen) {
+      renderToPopover();
+    } else if (pendingToOptions) {
+      applyToOptions(pendingToOptions.html, pendingToOptions.roles);
+    }
+  };
+
+  const selectedToPayload = () => {
+    const values = selectedToValues();
+    if (!values.length) return ["all"];
+    if (values.includes("all") && values.length > 1) {
+      return values.filter((value) => value !== "all");
+    }
+    return values;
+  };
+
+  const applyParticipantClasses = () => {
+    agentsEl.querySelectorAll(".agent").forEach((card) => {
+      const role = card.dataset.role;
+      const selected = selectedParticipants.has(role);
+      card.classList.toggle("selected", selected);
+      card.setAttribute("aria-pressed", selected ? "true" : "false");
+    });
+  };
+
+  const messageMatchesFilter = (from, toParts, selected) => {
+    if (!selected.size) return true;
+    if (selected.has(from || "unknown")) return true;
+    const parts = Array.isArray(toParts) ? toParts : parseRecipients(toParts);
+    if (parts.some((part) => part === "all" || part === "both")) return true;
+    for (const role of selected) {
+      if (parts.includes(role)) return true;
+    }
+    return false;
+  };
+
+  const updateFilterIndicator = () => {
+    const roles = Array.from(selectedParticipants);
+    if (roles.length) {
+      filterPill.hidden = false;
+      filterPill.textContent = `filtering: ${roles.join(", ")}`;
+      clearFilterButton.hidden = false;
+    } else {
+      filterPill.hidden = true;
+      filterPill.textContent = "";
+      clearFilterButton.hidden = true;
+    }
+  };
+
+  const applyFilter = () => {
+    const msgs = messagesEl.querySelectorAll(".msg");
+    let visible = 0;
+    msgs.forEach((el) => {
+      let toParts = [];
+      try {
+        toParts = JSON.parse(el.dataset.to || "[]");
+      } catch { toParts = []; }
+      const match = messageMatchesFilter(el.dataset.from, toParts, selectedParticipants);
+      el.classList.toggle("hidden", !match);
+      if (match) visible += 1;
+    });
+    messagesEl.querySelectorAll(".filter-empty").forEach((node) => node.remove());
+    if (selectedParticipants.size && msgs.length && visible === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty filter-empty";
+      empty.textContent = "No messages match the selected participants.";
+      messagesEl.appendChild(empty);
+    }
+    updateFilterIndicator();
+    applyParticipantClasses();
+  };
+
+  const renderAgents = (state) => {
+    const agents = Object.values(state?.agents || {}).sort((a, b) =>
+      String(a.joined_at || "").localeCompare(String(b.joined_at || ""))
+    );
+    knownAgents = agents.map((a) => a.role);
+    agentColors = {};
+    agents.forEach((a) => {
+      if (a && a.role && a.color) agentColors[a.role] = a.color;
+    });
+    const opts = ['<option value="all">all agents</option>']
+      .concat(agents.map((a) => `<option value="${esc(a.role)}">${esc(a.name || a.role)} (${esc(a.role)})</option>`));
+    const optionsHtml = opts.join("");
+    // Do not rebuild the recipient options while the dropdown popover is open
+    // (it would look like the page refreshed). Defer until it closes.
+    if (optionsHtml !== lastToOptionsHtml) {
+      if (toPopoverOpen) {
+        pendingToOptions = { html: optionsHtml, roles: knownAgents };
+      } else {
+        applyToOptions(optionsHtml, knownAgents);
+      }
+    }
+
+    if (!agents.length) {
+      if (lastAgentsSig !== "empty") {
+        agentsEl.innerHTML = '<div class="hint">No agents joined yet.</div>';
+        lastAgentsSig = "empty";
+        applyParticipantClasses();
+      }
+      return;
+    }
+
+    // Rebuild the participants sidebar only when its structure/content changes.
+    // The "seen Xs ago" ticker changes every poll, so rewriting innerHTML for it
+    // made the whole page look like it refreshes every second (and dropped text
+    // selections). Update the ticker text in place instead.
+    const sig = agents
+      .map((a) => [a.role, a.name || "", a.status || "unknown", a.workspace || "", isOnline(a) ? "1" : "0", isBusy(a) ? "1" : "0", a.color || ""].join("\u001f"))
+      .join("\u001e");
+    if (sig !== lastAgentsSig) {
+      agentsEl.innerHTML = agents.map((a) => {
+        const online = isOnline(a);
+        const busy = isBusy(a);
+        const classes = ["agent", online ? "" : (busy ? "busy" : "offline"), a.status === "kicked" ? "kicked" : ""].filter(Boolean).join(" ");
+        const dotClass = online ? "on" : (busy ? "busy" : "");
+        const ws = a.workspace ? `<div class="meta" title="${esc(a.workspace)}">${esc(a.workspace.split("/").slice(-2).join("/"))}</div>` : "";
+        return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" role="button" tabindex="0" aria-pressed="false" title="Click to filter chat by this participant">
+          <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
+          <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}</div>
+          <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
+          ${ws}
+        </div>`;
+      }).join("");
+      lastAgentsSig = sig;
+      applyParticipantClasses();
+      return;
+    }
+
+    const cards = agentsEl.children;
+    agents.forEach((a, i) => {
+      const seenEl = cards[i] && cards[i].querySelector(".seen");
+      if (!seenEl) return;
+      const text = `seen ${relTime(a.last_seen)}`;
+      if (seenEl.textContent !== text) seenEl.textContent = text;
+    });
+  };
+
+  const attachmentsHtml = (entry) => {
+    const atts = Array.isArray(entry.attachments) ? entry.attachments : [];
+    if (!atts.length) return "";
+    const items = atts.map((att) => {
+      if (!att || typeof att !== "object") return "";
+      const url = att.url || (att.file ? `/attachments/${encodeURIComponent(att.file)}` : "");
+      if (!url) return "";
+      const name = att.name || att.file || "attachment";
+      return `<a class="attachment att-open" href="${esc(url)}" data-full="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(name)}">
+        <img src="${esc(url)}" alt="${esc(name)}" loading="lazy">
+        <span>${esc(name)}</span>
+      </a>`;
+    }).filter(Boolean);
+    if (!items.length) return "";
+    return `<div class="attachments">${items.join("")}</div>`;
+  };
+
+  const formatRecipientsHtml = (to) => {
+    const parts = parseRecipients(to);
+    if (!parts.length) return "everyone";
+    if (parts.some((part) => part === "all" || part === "both")) return "everyone";
+    return parts.map((part) => {
+      if (part === "user") return "user";
+      return `<span class="to-role" style="--agent-color:${agentColorVar(part)}">${esc(part)}</span>`;
+    }).join(", ");
+  };
+
+  const messageHtml = (entry) => {
+    const from = entry.from || "unknown";
+    const isUser = from === "user";
+    const isSystem = ["join", "leave", "idle"].includes(entry.status) || from === "system";
+    const toParts = parseRecipients(entry.to);
+    const attrs = `data-seq="${esc(entry.seq)}" data-from="${esc(from)}" data-to="${esc(JSON.stringify(toParts))}" data-ts="${esc(entry.timestamp || "")}"`;
+    if (isSystem) {
+      return `<div class="msg system" ${attrs}>
+        <span>${esc(fmtTime(entry.timestamp))} · ${esc(entry.message)}</span>
+      </div>`;
+    }
+    const toHtml = formatRecipientsHtml(entry.to);
+    const senderColor = isUser ? "var(--accent)" : agentColorVar(from);
+    const detailsStr = entry.details && Object.keys(entry.details).length
+      ? `<details><summary>details</summary><pre>${linkify(JSON.stringify(entry.details, null, 2))}</pre></details>`
+      : "";
+    return `<div class="msg ${isUser ? "user" : "agent"}" ${attrs}>
+      <div class="msg-head">
+        <span class="sender chip" style="--agent-color:${senderColor}">${isUser ? "You" : esc(from)}</span>
+        <span class="to">→ ${toHtml}</span>
+        <span class="badge status-${esc(entry.status)}">${esc(entry.status || "message")}</span>
+        <span class="time">#${esc(entry.seq)} · ${esc(fmtTime(entry.timestamp))}</span>
+        <span class="receipt sent" title="Sent">✓</span>
+      </div>
+      <div class="msg-body">${linkify(entry.message)}</div>
+      ${attachmentsHtml(entry)}
+      ${detailsStr}
+    </div>`;
+  };
+
+  const messageRecipientRoles = (from, toParts, state) => {
+    const agents = Object.keys(state?.agents || {});
+    const roles = [];
+    const add = (role) => {
+      if (!role || role === "user" || role === "system" || role === from) return;
+      if (!roles.includes(role)) roles.push(role);
+    };
+    for (const part of toParts) {
+      if (part === "all" || part === "both") {
+        agents.forEach(add);
+      } else if (part !== "user") {
+        add(part);
+      }
+    }
+    return roles;
+  };
+
+  const computeReceipt = (el, state) => {
+    const from = el.dataset.from || "";
+    let toParts = [];
+    try {
+      toParts = JSON.parse(el.dataset.to || "[]");
+    } catch { toParts = []; }
+    const seq = Number(el.dataset.seq) || 0;
+    const ts = el.dataset.ts || "";
+    const agents = state?.agents || {};
+    const recipients = messageRecipientRoles(from, toParts, state);
+    if (!recipients.length) {
+      if (toParts.includes("user")) return { cls: "sent", glyph: "✓", title: "Sent to user" };
+      return { cls: "sent", glyph: "✓", title: "Sent" };
+    }
+    const details = [];
+    let seenCount = 0;
+    let deliveredCount = 0;
+    for (const role of recipients) {
+      const agent = agents[role];
+      if (!agent || typeof agent !== "object") {
+        details.push(`${role}: not joined`);
+        continue;
+      }
+      const joinedOk = !ts || !agent.joined_at || Date.parse(agent.joined_at) <= Date.parse(ts);
+      if (!joinedOk) {
+        details.push(`${role}: joined later`);
+        continue;
+      }
+      const lastSeq = Number(agent.last_seq) || 0;
+      if (seq > 0 && lastSeq >= seq) {
+        seenCount += 1;
+        details.push(`${role}: seen`);
+      } else if (agent.status !== "offline" && agent.status !== "kicked") {
+        deliveredCount += 1;
+        details.push(`${role}: delivered`);
+      } else {
+        details.push(`${role}: ${agent.status === "kicked" ? "kicked" : "offline"}`);
+      }
+    }
+    if (seenCount === recipients.length) {
+      return { cls: "seen", glyph: "✓✓", title: `Seen by ${recipients.join(", ")}` };
+    }
+    if (seenCount > 0) {
+      return { cls: "delivered", glyph: "✓", title: `Partially seen — ${details.join("; ")}` };
+    }
+    if (deliveredCount > 0) {
+      return { cls: "delivered", glyph: "✓", title: `Delivered — ${details.join("; ")}` };
+    }
+    return { cls: "sent", glyph: "✓", title: `Sent — ${details.join("; ") || "waiting for recipients"}` };
+  };
+
+  const updateReceipts = (state) => {
+    messagesEl.querySelectorAll(".msg[data-seq]").forEach((el) => {
+      const receipt = el.querySelector(".receipt");
+      if (!receipt) return;
+      const info = computeReceipt(el, state);
+      const cls = `receipt ${info.cls}`;
+      if (receipt.className !== cls) receipt.className = cls;
+      if (receipt.textContent !== info.glyph) receipt.textContent = info.glyph;
+      if (receipt.title !== info.title) {
+        receipt.title = info.title;
+        receipt.setAttribute("aria-label", info.title);
+      }
+    });
+  };
+
+  const appendEntries = (entries) => {
+    if (!entries.length) return;
+    const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
+    if (initialLoad) {
+      messagesEl.innerHTML = "";
+      initialLoad = false;
+    }
+    messagesEl.querySelectorAll(".filter-empty").forEach((node) => node.remove());
+    messagesEl.insertAdjacentHTML("beforeend", entries.map(messageHtml).join(""));
+    applyFilter();
+    if (nearBottom || entries.some((e) => e.from === "user")) {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+    const latest = entries[entries.length - 1];
+    lastSeq = Math.max(lastSeq, ...entries.map((e) => Number(e.seq) || 0));
+    if (latest?.session) sessionPill.textContent = `session: ${latest.session}`;
+  };
+
+  async function getJson(path) {
+    const res = await fetch(API_BASE + path, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async function poll() {
+    if (pollInFlight) return;
+    pollInFlight = true;
+    try {
+      const [state, entries] = await Promise.all([
+        getJson("/api/state"),
+        getJson(`/api/log?since=${lastSeq}`),
+      ]);
+      setConnection(true, "live");
+      if (state?.session) {
+        const sessionText = `session: ${state.session}`;
+        if (sessionPill.textContent !== sessionText) sessionPill.textContent = sessionText;
+      }
+      renderAgents(state);
+      appendEntries(Array.isArray(entries) ? entries : []);
+      updateReceipts(state);
+      if (hadError) errorText.textContent = "";
+      hadError = false;
+    } catch (err) {
+      if (!hadError) {
+        setConnection(false, "disconnected");
+        errorText.textContent = `Chat server unreachable (${err.message}). Start it with bridge.py serve.`;
+        hadError = true;
+      }
+    } finally {
+      pollInFlight = false;
+    }
+  }
+
+  async function loadHealth() {
+    try {
+      const health = await getJson("/api/health");
+      if (health?.bridge_dir) bridgePath.textContent = health.bridge_dir;
+      if (health?.port && location.protocol === "file:") {
+        // Allow a file:// page to find the rendered default port; if the server
+        // port changed, tell the user the live URL.
+        bridgePath.title = `http://127.0.0.1:${health.port}`;
+      }
+    } catch { /* poll() reports connectivity */ }
+  }
+
+  const renderPendingAttachments = () => {
+    if (!pendingAttachments.length) {
+      pendingEl.hidden = true;
+      pendingEl.innerHTML = "";
+      return;
+    }
+    pendingEl.hidden = false;
+    pendingEl.innerHTML = pendingAttachments.map((item) => `<div class="pending-item" data-id="${esc(item.id)}">
+      <img src="${esc(item.previewUrl)}" alt="${esc(item.name)}">
+      <span class="pending-name" title="${esc(item.name)}">${esc(item.name)}</span>
+      <button type="button" class="remove-pending" data-id="${esc(item.id)}" title="Remove attachment" aria-label="Remove ${esc(item.name)}">×</button>
+    </div>`).join("");
+  };
+
+  const addImageFiles = (files) => {
+    for (const file of Array.from(files || [])) {
+      if (!file || !file.type) continue;
+      const mime = file.type.toLowerCase();
+      if (!ALLOWED_IMAGE_MIMES.has(mime)) {
+        if (mime.startsWith("image/")) {
+          errorText.textContent = `Unsupported image type for ${file.name || "image"} (use png, jpeg, gif, webp)`;
+        }
+        continue;
+      }
+      if (pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+        errorText.textContent = `At most ${MAX_PENDING_ATTACHMENTS} images per message`;
+        break;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        errorText.textContent = `Image ${file.name || "image"} exceeds the 5 MB limit`;
+        continue;
+      }
+      const name = file.name || `screenshot-${Date.now()}.png`;
+      pendingAttachments.push({
+        id: `p${++pendingSeq}`,
+        file,
+        name,
+        mime: file.type || "image/png",
+        previewUrl: URL.createObjectURL(file),
+      });
+    }
+    renderPendingAttachments();
+  };
+
+  const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read image file"));
+    reader.readAsDataURL(file);
+  });
+
+  async function uploadPendingAttachments() {
+    const uploaded = [];
+    for (const item of pendingAttachments) {
+      const data = await readFileAsDataUrl(item.file);
+      const res = await fetch(API_BASE + "/api/attach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: item.name, mime: item.mime, data }),
+      });
+      const response = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(response.error || `Attachment upload failed (HTTP ${res.status})`);
+      uploaded.push(response);
+    }
+    return uploaded;
+  }
+
+  const fileUriToPath = (uri) => {
+    try {
+      const parsed = new URL(uri);
+      if (parsed.protocol !== "file:") return null;
+      let path = decodeURIComponent(parsed.pathname);
+      if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1).replace(/\//g, "\\");
+      return path;
+    } catch {
+      return null;
+    }
+  };
+
+  const extractDroppedPaths = (dataTransfer) => {
+    const paths = [];
+    const uriList = dataTransfer?.getData("text/uri-list") || "";
+    for (const line of uriList.split(/\r?\n/)) {
+      const uri = line.trim();
+      if (!uri || uri.startsWith("#")) continue;
+      if (uri.startsWith("file://")) {
+        const path = fileUriToPath(uri);
+        if (path) paths.push(path);
+      } else if (uri.startsWith("/") || /^[A-Za-z]:[\\/]/.test(uri)) {
+        paths.push(uri);
+      }
+    }
+    if (!paths.length) {
+      const text = dataTransfer?.getData("text/plain") || "";
+      for (const line of text.split(/\r?\n/)) {
+        const value = line.trim();
+        if (!value) continue;
+        if (value.startsWith("file://")) {
+          const path = fileUriToPath(value);
+          if (path) paths.push(path);
+        } else if (value.startsWith("/") || value.startsWith("~/") || /^[A-Za-z]:[\\/]/.test(value)) {
+          paths.push(value);
+        }
+      }
+    }
+    return paths;
+  };
+
+  const appendPathsToInput = (paths) => {
+    if (!paths.length) return;
+    const existing = input.value.replace(/\s+$/, "");
+    const addition = paths.join("\n");
+    input.value = existing ? `${existing}\n${addition}` : addition;
+    input.focus();
+  };
+
+  clearFilterButton.addEventListener("click", () => {
+    if (!selectedParticipants.size) return;
+    selectedParticipants.clear();
+    applyFilter();
+  });
+
+  agentsEl.addEventListener("click", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (!card) return;
+    const role = card.dataset.role;
+    if (!role) return;
+    if (selectedParticipants.has(role)) selectedParticipants.delete(role);
+    else selectedParticipants.add(role);
+    applyFilter();
+  });
+
+  agentsEl.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    const card = ev.target.closest(".agent");
+    if (!card) return;
+    ev.preventDefault();
+    card.click();
+  });
+
+  sidebar.addEventListener("click", (ev) => {
+    if (ev.target.closest(".agent") || ev.target.closest("button")) return;
+    if (!selectedParticipants.size) return;
+    selectedParticipants.clear();
+    applyFilter();
+  });
+
+  messagesEl.addEventListener("click", (ev) => {
+    const link = ev.target.closest("a.att-open");
+    if (!link) return;
+    ev.preventDefault();
+    const full = link.dataset.full || link.getAttribute("href");
+    if (!full) return;
+    lightboxImg.src = full;
+    lightbox.hidden = false;
+  });
+
+  lightbox.addEventListener("click", () => {
+    lightbox.hidden = true;
+    lightboxImg.removeAttribute("src");
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !lightbox.hidden) {
+      lightbox.hidden = true;
+      lightboxImg.removeAttribute("src");
+    }
+  });
+
+  attachButton.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    addImageFiles(fileInput.files);
+    fileInput.value = "";
+  });
+
+  pendingEl.addEventListener("click", (ev) => {
+    const button = ev.target.closest(".remove-pending");
+    if (!button) return;
+    const index = pendingAttachments.findIndex((item) => item.id === button.dataset.id);
+    if (index < 0) return;
+    URL.revokeObjectURL(pendingAttachments[index].previewUrl);
+    pendingAttachments.splice(index, 1);
+    renderPendingAttachments();
+  });
+
+  // Clipboard images anywhere on the page (screenshots, copied images).
+  document.addEventListener("paste", (ev) => {
+    const items = ev.clipboardData?.items;
+    if (!items) return;
+    const images = [];
+    for (const item of items) {
+      if (item.kind === "file" && item.type && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) images.push(file);
+      }
+    }
+    if (images.length) {
+      ev.preventDefault();
+      errorText.textContent = "";
+      addImageFiles(images);
+    }
+  });
+
+  const isFileDrag = (ev) => {
+    const types = Array.from(ev.dataTransfer?.types || []);
+    return types.includes("Files") || types.includes("text/uri-list");
+  };
+
+  const showDropOverlay = () => {
+    dropOverlay.hidden = false;
+    composer.classList.add("drag-over");
+  };
+
+  const hideDropOverlay = () => {
+    dragDepth = 0;
+    dropOverlay.hidden = true;
+    composer.classList.remove("drag-over");
+  };
+
+  // Drag-and-drop images anywhere over the page (Finder/Explorer/screenshot
+  // tools/Cursor). Non-image files dropped from an IDE fall back to path text.
+  document.addEventListener("dragenter", (ev) => {
+    if (!isFileDrag(ev)) return;
+    dragDepth += 1;
+    showDropOverlay();
+  });
+
+  document.addEventListener("dragover", (ev) => {
+    if (!isFileDrag(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+    showDropOverlay();
+  });
+
+  document.addEventListener("dragleave", (ev) => {
+    if (ev.relatedTarget === null) {
+      hideDropOverlay();
+      return;
+    }
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) hideDropOverlay();
+  });
+
+  document.addEventListener("drop", (ev) => {
+    if (!ev.dataTransfer || !isFileDrag(ev)) return;
+    ev.preventDefault();
+    hideDropOverlay();
+    errorText.textContent = "";
+    const files = Array.from(ev.dataTransfer.files || []);
+    const imageFiles = files.filter((file) => file.type && file.type.startsWith("image/"));
+    const otherFiles = files.filter((file) => !(file.type && file.type.startsWith("image/")));
+    if (imageFiles.length) addImageFiles(imageFiles);
+    const paths = files.length
+      ? otherFiles.map((file) => file.path).filter(Boolean)
+      : extractDroppedPaths(ev.dataTransfer);
+    if (!imageFiles.length && !paths.length) {
+      // Dragging an image/URL from a browser yields an http(s) uri-list entry, not a File.
+      const text = (ev.dataTransfer.getData("text/uri-list") || ev.dataTransfer.getData("text/plain") || "").trim();
+      const urlLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => /^https?:\/\//i.test(line));
+      if (urlLine) {
+        appendPathsToInput([urlLine]);
+        return;
+      }
+      errorText.textContent = "Nothing to attach: drop image files (png/jpeg/gif/webp), or drop files from the IDE to insert their paths.";
+      return;
+    }
+    if (paths.length) appendPathsToInput(paths);
+  });
+
+  composer.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    let message = input.value.trim();
+    if (!message && !pendingAttachments.length) {
+      input.focus();
+      return;
+    }
+    if (!message) {
+      const names = pendingAttachments.map((item) => item.name).join(", ");
+      message = `Attached ${pendingAttachments.length === 1 ? "image" : "images"}: ${names}`;
+    }
+    sendButton.disabled = true;
+    errorText.textContent = "";
+    try {
+      const attachments = await uploadPendingAttachments();
+      const res = await fetch(API_BASE + "/api/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: selectedToPayload(),
+          status: statusSelect.value || "message",
+          message,
+          attachments,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      input.value = "";
+      pendingAttachments.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      pendingAttachments.length = 0;
+      renderPendingAttachments();
+      input.focus();
+      await poll();
+    } catch (err) {
+      errorText.textContent = `Send failed: ${err.message}`;
+    } finally {
+      sendButton.disabled = false;
+    }
+  });
+
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      composer.requestSubmit();
+    }
+  });
+
+  // Compact multi-select "To" dropdown (BC-013): a trigger showing selected
+  // recipients inline plus a checkbox popover. `toSelect` stays as hidden state.
+  toTrigger.addEventListener("click", () => setToPopoverOpen(!toPopoverOpen));
+
+  toTrigger.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" && !toPopoverOpen) {
+      ev.preventDefault();
+      setToPopoverOpen(true);
+      const first = toPopover.querySelector('input[type="checkbox"]');
+      if (first) first.focus();
+    } else if (ev.key === "Escape" && toPopoverOpen) {
+      ev.preventDefault();
+      setToPopoverOpen(false);
+    }
+  });
+
+  toPopover.addEventListener("change", (ev) => {
+    const box = ev.target.closest('input[type="checkbox"]');
+    if (!box) return;
+    const value = box.value;
+    const current = selectedToValues();
+    if (value === "all") {
+      // "all agents" is exclusive and cannot be unchecked to an empty selection.
+      setToSelection(["all"]);
+      return;
+    }
+    let next;
+    if (current.length === 1 && current[0] === "all") {
+      next = box.checked ? [value] : ["all"];
+    } else if (box.checked) {
+      next = current.filter((v) => v !== "all");
+      if (!next.includes(value)) next.push(value);
+    } else {
+      next = current.filter((v) => v !== value);
+    }
+    setToSelection(next.length ? next : ["all"]);
+  });
+
+  document.addEventListener("click", (ev) => {
+    if (!toPopoverOpen) return;
+    if (ev.target.closest("#toMultiselect")) return;
+    setToPopoverOpen(false);
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && toPopoverOpen) {
+      ev.preventDefault();
+      setToPopoverOpen(false);
+      toTrigger.focus();
+    }
+  });
+
+  loadHealth();
+  poll();
+  setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>

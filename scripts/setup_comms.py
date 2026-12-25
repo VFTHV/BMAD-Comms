@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Set up or reuse a bmad-comms multi-agent bridge directory.
+
+- Copies bridge.py and comms.html into the bridge directory.
+- Renders PROTOCOL.md and TESTER_PROMPT.md from skill templates.
+- Initializes state.json/log.jsonl only when missing (or with --force to reset).
+- Ensures the local chat UI server is running on loopback and writes its port.
+- Symlinks global commands from ~/.agents/commands/*.md into ~/.claude/commands
+  (skipping/reporting existing non-symlink copies; disable with --skip-command-sync).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+PLACEHOLDERS = ("BRIDGE_DIR", "SESSION", "WORKSPACE", "TARGET")
+PORT_RANGE = range(8765, 8796)
+
+
+def render(template: str, values: dict[str, str]) -> str:
+    rendered = template
+    for key in PLACEHOLDERS:
+        rendered = rendered.replace("{{" + key + "}}", values.get(key, ""))
+    return rendered
+
+
+def health_ok(port: int, bridge_dir: str) -> bool:
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/health", timeout=0.8
+        ) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return bool(data.get("ok")) and os.path.realpath(
+            data.get("bridge_dir", "")
+        ) == os.path.realpath(bridge_dir)
+    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError):
+        return False
+
+
+def read_small(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def port_free(port: int) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+def pick_port(preferred: int | None) -> int:
+    if preferred:
+        if not port_free(preferred):
+            raise RuntimeError(f"Port {preferred} is not available on 127.0.0.1")
+        return preferred
+    for port in PORT_RANGE:
+        if port_free(port):
+            return port
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+    finally:
+        sock.close()
+
+
+def bridge_code_hash(bridge_py: str) -> str:
+    try:
+        with open(bridge_py, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return ""
+
+
+def stop_recorded_server(bridge_dir: str, port: int) -> bool:
+    """Stop the server recorded in .server_pid if it belongs to this bridge dir."""
+    pid_text = read_small(os.path.join(bridge_dir, ".server_pid"))
+    if not pid_text.isdigit():
+        return False
+    pid = int(pid_text)
+    try:
+        cmd = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        cmd = ""
+    if "bridge.py" not in cmd or "serve" not in cmd:
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if not health_ok(port, bridge_dir):
+            return True
+        time.sleep(0.1)
+    return not health_ok(port, bridge_dir)
+
+
+def ensure_server(
+    bridge_dir: str, bridge_py: str, preferred_port: int | None
+) -> tuple[int, bool]:
+    """Reuse a healthy server for this bridge dir or start one. Returns (port, reused)."""
+    port_file = os.path.join(bridge_dir, ".server_port")
+    pid_file = os.path.join(bridge_dir, ".server_pid")
+    hash_file = os.path.join(bridge_dir, ".server_code_hash")
+    code_hash = bridge_code_hash(bridge_py)
+    existing = read_small(port_file)
+    if existing.isdigit() and health_ok(int(existing), bridge_dir):
+        if read_small(hash_file) == code_hash:
+            return int(existing), True
+        # bridge.py changed since the server started: restart it so the new API/code loads.
+        stop_recorded_server(bridge_dir, int(existing))
+
+    port = pick_port(preferred_port)
+    log_path = os.path.join(bridge_dir, "server.log")
+    with open(log_path, "ab") as log_fh:
+        proc = subprocess.Popen(
+            [sys.executable, bridge_py, "serve", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=bridge_dir,
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=log_fh,
+            start_new_session=True,
+        )
+    with open(port_file, "w", encoding="utf-8") as fh:
+        fh.write(str(port))
+    with open(pid_file, "w", encoding="utf-8") as fh:
+        fh.write(str(proc.pid))
+
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline:
+        if health_ok(port, bridge_dir):
+            with open(hash_file, "w", encoding="utf-8") as fh:
+                fh.write(code_hash)
+            return port, False
+        if proc.poll() is not None:
+            break
+        time.sleep(0.1)
+    raise RuntimeError(
+        f"Chat UI server did not become healthy on 127.0.0.1:{port}; see {log_path}"
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Set up or reuse a bmad-comms bridge")
+    parser.add_argument(
+        "--bridge-dir",
+        default="/tmp/bmad-comms",
+        help="Shared bridge directory (default: /tmp/bmad-comms)",
+    )
+    parser.add_argument("--workspace", default=os.getcwd(), help="Current workspace/worktree path")
+    parser.add_argument("--session", default="bmad-comms", help="Session label")
+    parser.add_argument("--target", default="the project", help="Project/feature label for templates")
+    parser.add_argument("--port", type=int, default=None, help="Preferred chat UI port")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Reset state.json/log.jsonl and start a fresh conversation",
+    )
+    parser.add_argument(
+        "--skip-command-sync",
+        action="store_true",
+        help="Do not sync ~/.agents/commands/*.md into ~/.claude/commands",
+    )
+    args = parser.parse_args()
+
+    skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    scripts_dir = os.path.join(skill_dir, "scripts")
+    refs_dir = os.path.join(skill_dir, "references")
+    bridge_dir = os.path.abspath(os.path.expanduser(args.bridge_dir))
+    workspace = os.path.abspath(os.path.expanduser(args.workspace))
+    state_file = os.path.join(bridge_dir, "state.json")
+    state_existed = os.path.exists(state_file)
+
+    os.makedirs(bridge_dir, exist_ok=True)
+    # Agents must save chat/task files inside the bridge dir (never bare /tmp).
+    os.makedirs(os.path.join(bridge_dir, "artifacts"), exist_ok=True)
+    bridge_py = os.path.join(bridge_dir, "bridge.py")
+    shutil.copyfile(os.path.join(scripts_dir, "bridge.py"), bridge_py)
+    os.chmod(bridge_py, 0o755)
+
+    values = {
+        "BRIDGE_DIR": bridge_dir,
+        "SESSION": args.session,
+        "WORKSPACE": workspace,
+        "TARGET": args.target,
+    }
+    for name, out_name in (
+        ("PROTOCOL.template.md", "PROTOCOL.md"),
+        ("TESTER_PROMPT.template.md", "TESTER_PROMPT.md"),
+    ):
+        with open(os.path.join(refs_dir, name), encoding="utf-8") as fh:
+            template = fh.read()
+        with open(os.path.join(bridge_dir, out_name), "w", encoding="utf-8") as fh:
+            fh.write(render(template, values))
+
+    if args.force or not state_existed:
+        init_cmd = [sys.executable, bridge_py, "init", "--session", args.session]
+        if args.force:
+            init_cmd.append("--force")
+        result = subprocess.run(init_cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            print(result.stderr.strip() or result.stdout.strip(), file=sys.stderr)
+            return result.returncode
+        state_existed = False
+
+    # Resolve the chat server port before rendering the HTML, so file:// opens
+    # can still reach the loopback API.
+    existing_port = read_small(os.path.join(bridge_dir, ".server_port"))
+    if not existing_port.isdigit() or not health_ok(int(existing_port), bridge_dir):
+        chosen_port = pick_port(args.port)
+    else:
+        chosen_port = int(existing_port)
+
+    with open(os.path.join(scripts_dir, "comms.html"), encoding="utf-8") as fh:
+        html_template = fh.read()
+    with open(os.path.join(bridge_dir, "comms.html"), "w", encoding="utf-8") as fh:
+        fh.write(html_template.replace("__DEFAULT_PORT__", str(chosen_port)))
+
+    port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port)
+
+    if not args.skip_command_sync:
+        try:
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            from sync_commands import print_report, sync_commands
+
+            sync_result = sync_commands()
+            print_report(sync_result)
+        except Exception as exc:  # never fail bridge setup because of command sync
+            print(f"command sync skipped: {exc}", file=sys.stderr)
+
+    print(f"bridge_dir={bridge_dir}")
+    print(f"state_existed={'1' if state_existed else '0'}")
+    print(f"protocol={os.path.join(bridge_dir, 'PROTOCOL.md')}")
+    print(f"tester_prompt={os.path.join(bridge_dir, 'TESTER_PROMPT.md')}")
+    print(f"comms_html={os.path.join(bridge_dir, 'comms.html')}")
+    print(f"bridge_py={bridge_py}")
+    print(f"artifacts_dir={os.path.join(bridge_dir, 'artifacts')}")
+    print(f"session={args.session}")
+    print(f"workspace={workspace}")
+    print(f"server_url=http://127.0.0.1:{port}")
+    print(f"server_port={port}")
+    print(f"server_reused={'1' if reused else '0'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

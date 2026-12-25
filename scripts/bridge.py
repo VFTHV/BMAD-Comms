@@ -1,0 +1,1130 @@
+#!/usr/bin/env python3
+"""Multi-agent file-based comms bridge for BMAD chats (bmad-comms).
+
+Shared files in the bridge directory:
+  - state.json  : atomic snapshot: roster (agents) + latest message. Poll/watch this.
+  - log.jsonl   : append-only timestamped message log.
+  - bridge.lock : advisory lock serializing writers.
+  - comms.html  : local live chat UI (served on localhost by `bridge.py serve`).
+
+Every write to state.json is atomic (temp file + os.replace) and serialized with
+an advisory lock. Every message is appended to log.jsonl with a timestamp and
+monotonic seq number.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import fcntl
+import json
+import os
+import re
+import secrets
+import sys
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATE_FILE = os.path.join(BASE_DIR, "state.json")
+LOG_FILE = os.path.join(BASE_DIR, "log.jsonl")
+LOCK_FILE = os.path.join(BASE_DIR, "bridge.lock")
+HTML_FILE = os.path.join(BASE_DIR, "comms.html")
+ATTACHMENTS_DIR = os.path.realpath(os.path.join(BASE_DIR, "attachments"))
+
+POLL_INTERVAL = 1.0
+HEARTBEAT_INTERVAL = 15.0
+RESERVED_ROLES = {"all", "both", "system"}
+ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
+URGENT_STATUSES = {"interrupt", "pause", "redirect", "kick", "disconnect"}
+# A `kick`/`disconnect` record asks the targeted agent to stop listening and leave.
+KICK_STATUSES = {"kick", "disconnect"}
+KICK_SENDERS = {"orchestrator", "sys-admin", "user"}
+# Per-participant color palette (assigned on join, persisted in state.json).
+# The HTML maps these hex values to theme-aware (light/dark) CSS variables by index.
+AGENT_PALETTE = [
+    "#1d4ed8",  # blue
+    "#15803d",  # green
+    "#7e22ce",  # purple
+    "#c2410c",  # orange
+    "#be185d",  # pink
+    "#0f766e",  # teal
+    "#b91c1c",  # red
+    "#4338ca",  # indigo
+    "#a16207",  # amber
+    "#0e7490",  # cyan
+    "#4d7c0f",  # lime
+    "#a21caf",  # fuchsia
+]
+MAX_ATTACHMENTS = 5
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_ATTACH_BODY_BYTES = 8 * 1024 * 1024
+ALLOWED_IMAGE_MIMES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+}
+EXT_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+
+def now_iso() -> str:
+    return (
+        datetime.now(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def validate_role(role: str, *, allow_user: bool = True) -> str:
+    if not isinstance(role, str) or not ROLE_RE.match(role or ""):
+        raise ValueError(
+            f"Invalid role {role!r}: use letters, digits, '.', '_' or '-' (1-40 chars)"
+        )
+    if role in RESERVED_ROLES:
+        raise ValueError(f"Role {role!r} is reserved")
+    if role == "user" and not allow_user:
+        raise ValueError("Role 'user' is reserved for the human chat")
+    return role
+
+
+def validate_recipient(recipient) -> str | list[str]:
+    """Validate one recipient or a list of recipients.
+
+    Accepts a role/broadcast string, a comma-separated string, or a list.
+    Returns a single string for one recipient and a list for several roles.
+    Broadcasts (`all`/`both`) collapse to a single broadcast recipient.
+    """
+    if isinstance(recipient, str):
+        raw = [part.strip() for part in recipient.split(",")]
+    elif isinstance(recipient, (list, tuple)):
+        raw = []
+        for item in recipient:
+            if not isinstance(item, str):
+                raise ValueError("recipient entries must be strings")
+            raw.extend(part.strip() for part in item.split(","))
+    else:
+        raise ValueError("recipient must be a role string or a list of roles")
+    parts: list[str] = []
+    for part in raw:
+        if not part:
+            continue
+        if part in ("all", "both", "user"):
+            norm = part
+        else:
+            norm = validate_role(part, allow_user=False)
+        if norm not in parts:
+            parts.append(norm)
+    if not parts:
+        raise ValueError("recipient must not be empty")
+    if "all" in parts or "both" in parts:
+        if len(parts) == 1:
+            return parts[0]
+        return "all"
+    return parts[0] if len(parts) == 1 else parts
+
+
+def recipient_list(recipient) -> list[str]:
+    if isinstance(recipient, (list, tuple)):
+        return [str(part) for part in recipient]
+    if isinstance(recipient, str):
+        return [part.strip() for part in recipient.split(",") if part.strip()]
+    return []
+
+
+def is_addressed_to(recipient, role: str) -> bool:
+    for part in recipient_list(recipient):
+        if part in ("all", "both", role):
+            return True
+    return False
+
+
+def role_color_index(role: str) -> int:
+    """Stable hash of a role name into the palette (matches comms.html)."""
+    h = 0
+    for ch in role or "":
+        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
+    return h % len(AGENT_PALETTE)
+
+
+def pick_agent_color(role: str, agents: dict) -> str:
+    """Pick a palette color for a role: reused if known, else stable & unused."""
+    used = {
+        str(a.get("color"))
+        for a in agents.values()
+        if isinstance(a, dict) and a.get("color")
+    }
+    start = role_color_index(role)
+    for offset in range(len(AGENT_PALETTE)):
+        color = AGENT_PALETTE[(start + offset) % len(AGENT_PALETTE)]
+        if color not in used:
+            return color
+    return AGENT_PALETTE[start]
+
+
+def safe_role_file(role: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", role)
+
+
+def last_seq_file(role: str) -> str:
+    return os.path.join(BASE_DIR, f".last_seq_{safe_role_file(role)}")
+
+
+class BridgeLock:
+    def __enter__(self):
+        self._fh = open(LOCK_FILE, "a+", encoding="utf-8")
+        fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            fcntl.flock(self._fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            self._fh.close()
+
+
+def read_state() -> dict:
+    try:
+        with open(STATE_FILE, encoding="utf-8") as fh:
+            state = json.load(fh)
+    except FileNotFoundError:
+        state = {"seq": 0, "status": "uninitialized", "timestamp": now_iso()}
+    except (json.JSONDecodeError, OSError):
+        state = {"seq": 0, "status": "unreadable", "timestamp": now_iso()}
+    state.setdefault("seq", 0)
+    state.setdefault("agents", {})
+    return state
+
+
+def atomic_write_json(path: str, payload: dict) -> None:
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def read_log() -> list[dict]:
+    if not os.path.exists(LOG_FILE):
+        return []
+    entries: list[dict] = []
+    with open(LOG_FILE, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(entry, dict):
+                entries.append(entry)
+    return entries
+
+
+def log_append(record: dict) -> None:
+    with open(LOG_FILE, "a", encoding="utf-8") as log:
+        log.write(json.dumps(record, ensure_ascii=False) + "\n")
+        log.flush()
+        os.fsync(log.fileno())
+
+
+def read_last_seq(role: str) -> int | None:
+    try:
+        with open(last_seq_file(role), encoding="utf-8") as fh:
+            return int(fh.read().strip())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def write_last_seq(role: str, seq: int) -> None:
+    with open(last_seq_file(role), "w", encoding="utf-8") as fh:
+        fh.write(str(seq))
+
+
+def state_apply_record(state: dict, record: dict) -> None:
+    state["updated_at"] = record["timestamp"]
+    for key in (
+        "seq",
+        "session",
+        "from",
+        "to",
+        "status",
+        "module",
+        "action",
+        "reply_to",
+        "message",
+        "details",
+        "timestamp",
+    ):
+        if key in record:
+            state[key] = record[key]
+    if "attachments" in record:
+        state["attachments"] = record["attachments"]
+    else:
+        state.pop("attachments", None)
+
+
+def touch_agent_locked(
+    role: str, status: str | None = None, last_seq: int | None = None
+) -> None:
+    """Update an agent's last_seen / read cursor without bumping seq."""
+    state = read_state()
+    agents = state.setdefault("agents", {})
+    entry = agents.get(role)
+    if not isinstance(entry, dict):
+        return
+    ts = now_iso()
+    entry["last_seen"] = ts
+    if status:
+        entry["status"] = status
+    if last_seq is not None:
+        try:
+            prev = int(entry.get("last_seq", 0) or 0)
+        except (TypeError, ValueError):
+            prev = 0
+        entry["last_seq"] = max(prev, int(last_seq))
+    state["updated_at"] = ts
+    atomic_write_json(STATE_FILE, state)
+
+
+def safe_attachment_name(name: str) -> str:
+    base = os.path.basename(str(name or "image.png"))
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", base).strip("._") or "image"
+    return base[:60]
+
+
+def save_attachment(name: str, mime: str, data_b64) -> dict:
+    mime = str(mime or "").split(";")[0].strip().lower()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in ALLOWED_IMAGE_MIMES:
+        raise ValueError(
+            f"Unsupported attachment type {mime!r}; images only (png, jpeg, gif, webp)"
+        )
+    if not isinstance(data_b64, str) or not data_b64.strip():
+        raise ValueError("attachment data must be non-empty base64")
+    payload = data_b64.strip()
+    if payload.startswith("data:"):
+        comma = payload.find(",")
+        if comma == -1:
+            raise ValueError("invalid data URL")
+        payload = payload[comma + 1 :]
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("invalid base64 attachment data")
+    if not raw:
+        raise ValueError("attachment is empty")
+    if len(raw) > MAX_ATTACHMENT_BYTES:
+        raise ValueError(
+            f"attachment exceeds {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB limit"
+        )
+    os.makedirs(ATTACHMENTS_DIR, exist_ok=True)
+    ext = ALLOWED_IMAGE_MIMES[mime]
+    safe = safe_attachment_name(name)
+    stem = os.path.splitext(safe)[0] or "image"
+    filename = f"att-{int(time.time() * 1000)}-{secrets.token_hex(3)}-{stem[:40]}{ext}"
+    path = os.path.join(ATTACHMENTS_DIR, filename)
+    with open(path, "wb") as fh:
+        fh.write(raw)
+    display_name = os.path.basename(str(name or filename))[:120] or filename
+    return {
+        "name": display_name,
+        "file": filename,
+        "path": path,
+        "url": f"/attachments/{filename}",
+        "mime": mime,
+        "size": len(raw),
+    }
+
+
+def validate_attachments(attachments) -> list[dict]:
+    if attachments is None:
+        return []
+    if not isinstance(attachments, list):
+        raise ValueError("attachments must be a list")
+    if len(attachments) > MAX_ATTACHMENTS:
+        raise ValueError(f"at most {MAX_ATTACHMENTS} attachments per message")
+    base = os.path.realpath(ATTACHMENTS_DIR)
+    cleaned: list[dict] = []
+    for item in attachments:
+        if not isinstance(item, dict):
+            raise ValueError("attachment entries must be objects")
+        raw_file = item.get("file") or os.path.basename(str(item.get("path") or ""))
+        filename = os.path.basename(str(raw_file or ""))
+        if not filename or filename in (".", ".."):
+            raise ValueError("invalid attachment file")
+        path = os.path.realpath(os.path.join(ATTACHMENTS_DIR, filename))
+        if not path.startswith(base + os.sep) or not os.path.isfile(path):
+            raise ValueError(f"attachment not found: {filename}")
+        mime = str(item.get("mime") or "").split(";")[0].strip().lower()
+        if mime == "image/jpg":
+            mime = "image/jpeg"
+        if mime not in ALLOWED_IMAGE_MIMES:
+            raise ValueError("invalid attachment mime")
+        cleaned.append(
+            {
+                "name": str(item.get("name") or filename)[:120],
+                "file": filename,
+                "path": path,
+                "url": f"/attachments/{filename}",
+                "mime": mime,
+                "size": os.path.getsize(path),
+            }
+        )
+    return cleaned
+
+
+def record_message(
+    sender: str,
+    recipient,
+    status: str,
+    message: str,
+    details: dict | None = None,
+    module: str | None = None,
+    action: str | None = None,
+    reply_to: int | None = None,
+    session: str | None = None,
+    attachments: list | None = None,
+) -> dict:
+    validate_role(sender, allow_user=True)
+    normalized_recipient = validate_recipient(recipient)
+    if status in KICK_STATUSES:
+        if sender not in KICK_SENDERS:
+            raise ValueError(
+                "only orchestrator, sys-admin, or user can send a kick/disconnect"
+            )
+        kick_targets = recipient_list(normalized_recipient)
+        if not kick_targets or any(
+            part in ("all", "both", "user") for part in kick_targets
+        ):
+            raise ValueError("kick/disconnect must target a specific role (not all/user)")
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("message must be a non-empty string")
+    if details is None:
+        details = {}
+    if not isinstance(details, dict):
+        raise ValueError("details must be a JSON object")
+    clean_attachments = validate_attachments(attachments)
+    with BridgeLock():
+        state = read_state()
+        agents = state.setdefault("agents", {})
+        seq = int(state.get("seq", 0)) + 1
+        ts = now_iso()
+        record = {
+            "seq": seq,
+            "session": session or state.get("session"),
+            "from": sender,
+            "to": normalized_recipient,
+            "status": status,
+            "module": module,
+            "action": action,
+            "reply_to": reply_to,
+            "message": message.strip(),
+            "details": details,
+            "timestamp": ts,
+        }
+        if clean_attachments:
+            record["attachments"] = clean_attachments
+        if sender not in ("system", "user"):
+            entry = agents.get(sender)
+            if not isinstance(entry, dict):
+                entry = {
+                    "role": sender,
+                    "name": sender,
+                    "status": "active",
+                    "workspace": None,
+                    "joined_at": ts,
+                }
+            entry.setdefault("color", pick_agent_color(sender, agents))
+            entry["last_seen"] = ts
+            entry["last_seq"] = seq
+            agents[sender] = entry
+        if status in KICK_STATUSES:
+            # Mark targets as kicked immediately (they leave the online roster
+            # even if their listener is already gone); the record wakes them.
+            for target in recipient_list(normalized_recipient):
+                tentry = agents.get(target)
+                if not isinstance(tentry, dict):
+                    tentry = {
+                        "role": target,
+                        "name": target,
+                        "status": "kicked",
+                        "workspace": None,
+                        "joined_at": ts,
+                        "last_seq": 0,
+                    }
+                tentry.setdefault("color", pick_agent_color(target, agents))
+                tentry["status"] = "kicked"
+                tentry["kicked_at"] = ts
+                tentry["kicked_by"] = sender
+                agents[target] = tentry
+        state["agents"] = agents
+        state_apply_record(state, record)
+        atomic_write_json(STATE_FILE, state)
+        log_append(record)
+        # The sender has already processed its own message.
+        write_last_seq(sender, seq)
+        return record
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    with BridgeLock():
+        if os.path.exists(STATE_FILE) and not args.force:
+            print(
+                "state.json already exists; use --force to reinitialize",
+                file=sys.stderr,
+            )
+            return 2
+        if args.force:
+            for name in os.listdir(BASE_DIR):
+                if name.startswith(".last_seq_"):
+                    try:
+                        os.remove(os.path.join(BASE_DIR, name))
+                    except OSError:
+                        pass
+            open(LOG_FILE, "w", encoding="utf-8").close()
+        ts = now_iso()
+        state = {
+            "seq": 0,
+            "session": args.session,
+            "updated_at": ts,
+            "agents": {},
+            "from": "system",
+            "to": "all",
+            "status": "idle",
+            "module": None,
+            "action": None,
+            "reply_to": None,
+            "message": (
+                "bmad-comms bridge initialized. Agents should join with "
+                "`bridge.py join --as <role> --name <name> --workspace <path>`, "
+                "then listen with `bridge.py wait --as <role> --since <seq>`. "
+                "Open the local chat UI at the server URL to talk as the user."
+            ),
+            "details": {"bridge_dir": BASE_DIR},
+            "timestamp": ts,
+        }
+        atomic_write_json(STATE_FILE, state)
+        log_append(state)
+        write_last_seq("system", 0)
+        print(json.dumps(state, indent=2))
+    return 0
+
+
+def cmd_join(args: argparse.Namespace) -> int:
+    try:
+        role = validate_role(args.role, allow_user=False)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    with BridgeLock():
+        state = read_state()
+        seq = int(state.get("seq", 0)) + 1
+        ts = now_iso()
+        agents = state.setdefault("agents", {})
+        prev = agents.get(role) if isinstance(agents.get(role), dict) else {}
+        resumed = bool(prev)
+        name = args.name or prev.get("name") or role
+        workspace = args.workspace or prev.get("workspace")
+        role_status = args.status or "listening"
+        agents[role] = {
+            "role": role,
+            "name": name,
+            "status": role_status,
+            "workspace": workspace,
+            "last_seen": ts,
+            "joined_at": prev.get("joined_at") or ts,
+            "last_seq": seq,
+            "color": prev.get("color") or pick_agent_color(role, agents),
+        }
+        verb = "resumed listening" if resumed else "joined"
+        record = {
+            "seq": seq,
+            "session": state.get("session"),
+            "from": role,
+            "to": "all",
+            "status": "join",
+            "module": None,
+            "action": None,
+            "reply_to": None,
+            "message": f"{name} {verb} as {role}.",
+            "details": {"resumed": resumed, "role_status": role_status, "workspace": workspace},
+            "timestamp": ts,
+        }
+        state["agents"] = agents
+        state_apply_record(state, record)
+        atomic_write_json(STATE_FILE, state)
+        log_append(record)
+        write_last_seq(role, seq)
+        print(json.dumps(record, indent=2))
+    return 0
+
+
+def cmd_leave(args: argparse.Namespace) -> int:
+    try:
+        role = validate_role(args.role, allow_user=False)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    with BridgeLock():
+        state = read_state()
+        seq = int(state.get("seq", 0)) + 1
+        ts = now_iso()
+        agents = state.setdefault("agents", {})
+        entry = agents.get(role) if isinstance(agents.get(role), dict) else {}
+        name = entry.get("name") or role
+        was_kicked = entry.get("status") == "kicked"
+        if entry:
+            entry["status"] = "offline"
+            entry["last_seen"] = ts
+            agents[role] = entry
+        reason = args.message or (
+            f"{name} left after being kicked." if was_kicked else f"{name} left the conversation."
+        )
+        record = {
+            "seq": seq,
+            "session": state.get("session"),
+            "from": role,
+            "to": "all",
+            "status": "leave",
+            "module": None,
+            "action": None,
+            "reply_to": None,
+            "message": reason,
+            "details": {"kicked": True} if was_kicked else {},
+            "timestamp": ts,
+        }
+        state["agents"] = agents
+        state_apply_record(state, record)
+        atomic_write_json(STATE_FILE, state)
+        log_append(record)
+        write_last_seq(role, seq)
+        print(json.dumps(record, indent=2))
+    return 0
+
+
+def cmd_send(args: argparse.Namespace) -> int:
+    try:
+        details = json.loads(args.details) if args.details else {}
+    except json.JSONDecodeError as exc:
+        print(f"--details must be valid JSON: {exc}", file=sys.stderr)
+        return 2
+    try:
+        record = record_message(
+            sender=args.sender,
+            recipient=args.recipient,
+            status=args.status,
+            message=args.message,
+            details=details,
+            module=args.module,
+            action=args.action,
+            reply_to=args.reply_to,
+            session=args.session,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(record, indent=2))
+    return 0
+
+
+def cmd_read(_args: argparse.Namespace) -> int:
+    print(json.dumps(read_state(), indent=2))
+    return 0
+
+
+def cmd_agents(_args: argparse.Namespace) -> int:
+    state = read_state()
+    agents = state.get("agents", {})
+    print(json.dumps(agents, indent=2))
+    return 0
+
+
+def cmd_path(args: argparse.Namespace) -> int:
+    """Print the bridge directory (or a subdirectory inside it, created on demand)."""
+    if not args.mkdir:
+        print(BASE_DIR)
+        return 0
+    base = os.path.realpath(BASE_DIR)
+    target = os.path.realpath(os.path.join(base, args.mkdir))
+    if target != base and not target.startswith(base + os.sep):
+        print("--mkdir must stay inside the bridge directory", file=sys.stderr)
+        return 2
+    os.makedirs(target, exist_ok=True)
+    print(target)
+    return 0
+
+
+def cmd_log(args: argparse.Namespace) -> int:
+    entries = read_log()
+    if args.since is not None:
+        entries = [e for e in entries if int(e.get("seq", 0) or 0) > args.since]
+    if args.tail and args.tail > 0:
+        entries = entries[-args.tail :]
+    for entry in entries:
+        print(json.dumps(entry, ensure_ascii=False))
+    return 0
+
+
+def cmd_heartbeat(args: argparse.Namespace) -> int:
+    try:
+        role = validate_role(args.role, allow_user=False)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    with BridgeLock():
+        state = read_state()
+        agents = state.setdefault("agents", {})
+        ts = now_iso()
+        entry = agents.get(role) if isinstance(agents.get(role), dict) else None
+        if entry is None:
+            entry = {
+                "role": role,
+                "name": args.name or role,
+                "status": args.status or "listening",
+                "workspace": args.workspace,
+                "joined_at": ts,
+                "last_seq": int(state.get("seq", 0)),
+            }
+        else:
+            entry["last_seen"] = ts
+            if args.status:
+                entry["status"] = args.status
+            if args.workspace:
+                entry["workspace"] = args.workspace
+        entry.setdefault("color", pick_agent_color(role, agents))
+        entry["last_seen"] = ts
+        agents[role] = entry
+        state["agents"] = agents
+        state["updated_at"] = ts
+        atomic_write_json(STATE_FILE, state)
+    print(json.dumps(agents[role], indent=2))
+    return 0
+
+
+def cmd_wait(args: argparse.Namespace) -> int:
+    try:
+        as_agent = validate_role(args.as_agent, allow_user=False)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    statuses = (
+        {s.strip() for s in args.statuses.split(",") if s.strip()}
+        if args.statuses
+        else None
+    )
+    from_filter = (
+        {s.strip() for s in args.from_agents.split(",") if s.strip()}
+        if args.from_agents
+        else None
+    )
+    baseline = args.since
+    if baseline is None:
+        baseline = read_last_seq(as_agent)
+    if baseline is None:
+        baseline = int(read_state().get("seq", 0))
+    seen = int(baseline)
+
+    # Presence: a running `wait` means the agent is actively subscribed/listening.
+    # A kicked agent must not silently re-subscribe (run `join` to rejoin).
+    kick_rec = None
+    was_kicked = False
+    restore_status = "idle"
+    with BridgeLock():
+        cur_entry = read_state().get("agents", {}).get(as_agent)
+        if isinstance(cur_entry, dict) and cur_entry.get("status") == "kicked":
+            was_kicked = True
+            for entry in reversed(read_log()):
+                if entry.get("status") in KICK_STATUSES and is_addressed_to(
+                    entry.get("to"), as_agent
+                ):
+                    kick_rec = entry
+                    break
+        else:
+            prev_status = cur_entry.get("status") if isinstance(cur_entry, dict) else None
+            if prev_status and prev_status not in ("listening", "kicked"):
+                restore_status = prev_status
+            touch_agent_locked(as_agent, status="listening")
+    if was_kicked:
+        time.sleep(1.0)  # avoid a hot loop for `while true; do wait; done`
+        print(
+            f"Agent {as_agent!r} was kicked; stop listening and run "
+            f"`bridge.py leave --as {as_agent}` (or `join` to rejoin).",
+            file=sys.stderr,
+        )
+        if kick_rec is not None:
+            print(json.dumps(kick_rec, indent=2))
+        return 3
+
+    deadline = time.monotonic() + max(0.0, args.timeout)
+    interval = max(0.2, args.interval or POLL_INTERVAL)
+    last_hb = time.monotonic()
+
+    while True:
+        state = read_state()
+        state_seq = int(state.get("seq", 0))
+        if state_seq > seen:
+            batch = [e for e in read_log() if int(e.get("seq", 0) or 0) > seen]
+            batch.sort(key=lambda e: int(e.get("seq", 0) or 0))
+            consumed = seen
+            matching = []
+            for entry in batch:
+                eseq = int(entry.get("seq", 0) or 0)
+                if eseq <= consumed:
+                    continue
+                consumed = eseq
+                if entry.get("from") == as_agent:
+                    continue
+                if entry.get("status") == "heartbeat":
+                    continue
+                if not is_addressed_to(entry.get("to"), as_agent):
+                    continue
+                if statuses is not None and entry.get("status") not in statuses:
+                    continue
+                if from_filter is not None and entry.get("from") not in from_filter:
+                    continue
+                matching.append(entry)
+            chosen = next(
+                (e for e in matching if e.get("status") in URGENT_STATUSES),
+                matching[0] if matching else None,
+            )
+            if chosen is not None:
+                eseq = int(chosen.get("seq", 0) or 0)
+                chosen_is_kick = chosen.get("status") in KICK_STATUSES
+                with BridgeLock():
+                    write_last_seq(as_agent, eseq)
+                    touch_agent_locked(
+                        as_agent,
+                        status="kicked" if chosen_is_kick else "active",
+                        last_seq=eseq,
+                    )
+                if args.compact:
+                    print(json.dumps(chosen, ensure_ascii=False))
+                else:
+                    print(json.dumps(chosen, indent=2))
+                return 0
+            if consumed > seen:
+                seen = max(seen, consumed)
+                with BridgeLock():
+                    write_last_seq(as_agent, seen)
+                    touch_agent_locked(as_agent, last_seq=seen)
+
+        now = time.monotonic()
+        if now - last_hb >= HEARTBEAT_INTERVAL:
+            with BridgeLock():
+                touch_agent_locked(as_agent, status="listening")
+            last_hb = now
+        if now >= deadline:
+            with BridgeLock():
+                touch_agent_locked(as_agent, status=restore_status)
+            print(
+                f"Timed out after {args.timeout}s waiting as {as_agent} "
+                f"(baseline seq={baseline}, current seq={state_seq})",
+                file=sys.stderr,
+            )
+            return 124
+        time.sleep(min(interval, max(0.05, deadline - now)))
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "bmad-comms"
+
+        def log_message(self, fmt, *margs):  # keep server.log quiet unless errors
+            return
+
+        def _cors(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+
+        def _json(self, payload, code=200):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _html(self, code=200):
+            try:
+                with open(HTML_FILE, "rb") as fh:
+                    body = fh.read()
+            except OSError:
+                body = b"<h1>comms.html is missing</h1>"
+                code = 500
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._cors()
+            self.end_headers()
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            if parsed.path in ("/", "/index.html", "/comms.html"):
+                self._html()
+                return
+            if parsed.path.startswith("/attachments/"):
+                filename = unquote(parsed.path[len("/attachments/") :])
+                base = os.path.realpath(ATTACHMENTS_DIR)
+                path = os.path.realpath(os.path.join(ATTACHMENTS_DIR, filename))
+                if (
+                    not filename
+                    or os.path.basename(filename) != filename
+                    or filename in (".", "..")
+                    or not path.startswith(base + os.sep)
+                    or not os.path.isfile(path)
+                ):
+                    self._json({"error": "not found"}, code=404)
+                    return
+                try:
+                    with open(path, "rb") as fh:
+                        body = fh.read()
+                except OSError:
+                    self._json({"error": "not found"}, code=404)
+                    return
+                ext = os.path.splitext(filename)[1].lower()
+                mime = EXT_MIMES.get(ext, "application/octet-stream")
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Cache-Control", "no-store")
+                self._cors()
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path == "/api/health":
+                self._json(
+                    {
+                        "ok": True,
+                        "bridge_dir": BASE_DIR,
+                        "port": self.server.server_port,
+                    }
+                )
+                return
+            if parsed.path == "/api/state":
+                self._json(read_state())
+                return
+            if parsed.path == "/api/log":
+                qs = parse_qs(parsed.query)
+                try:
+                    since = int(qs.get("since", ["0"])[0])
+                except ValueError:
+                    since = 0
+                entries = [
+                    e for e in read_log() if int(e.get("seq", 0) or 0) > since
+                ]
+                self._json(entries)
+                return
+            self._json({"error": "not found"}, code=404)
+
+        def _read_json(self, max_bytes: int):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > max_bytes:
+                return None, "invalid body size"
+            try:
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return None, "invalid JSON"
+            if not isinstance(payload, dict):
+                return None, "JSON object expected"
+            return payload, None
+
+        def do_POST(self):
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/attach":
+                payload, err = self._read_json(MAX_ATTACH_BODY_BYTES)
+                if err:
+                    code = 413 if err == "invalid body size" else 400
+                    self._json({"error": err}, code=code)
+                    return
+                try:
+                    meta = save_attachment(
+                        payload.get("name") or "image.png",
+                        payload.get("mime") or "",
+                        payload.get("data"),
+                    )
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                self._json(meta)
+                return
+            if parsed.path != "/api/send":
+                self._json({"error": "not found"}, code=404)
+                return
+            payload, err = self._read_json(1_000_000)
+            if err:
+                self._json({"error": err}, code=400)
+                return
+            attachments = (
+                payload.get("attachments")
+                if isinstance(payload.get("attachments"), list)
+                else []
+            )
+            try:
+                record = record_message(
+                    sender="user",
+                    recipient=payload.get("to") or "all",
+                    status=payload.get("status") or "message",
+                    message=payload.get("message"),
+                    details=payload.get("details")
+                    if isinstance(payload.get("details"), dict)
+                    else {},
+                    module=payload.get("module"),
+                    action=payload.get("action"),
+                    reply_to=payload.get("reply_to")
+                    if isinstance(payload.get("reply_to"), int)
+                    else None,
+                    attachments=attachments,
+                )
+            except ValueError as exc:
+                self._json({"error": str(exc)}, code=400)
+                return
+            self._json(record)
+            return
+
+    ThreadingHTTPServer.allow_reuse_address = True
+    try:
+        httpd = ThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError as exc:
+        print(f"Failed to bind {args.host}:{args.port}: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"bmad-comms server: http://{args.host}:{httpd.server_port} "
+        f"(bridge_dir={BASE_DIR})",
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="bmad-comms multi-agent bridge")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Initialize state.json and log.jsonl")
+    p_init.add_argument("--session", default="bmad-comms")
+    p_init.add_argument("--force", action="store_true")
+    p_init.set_defaults(func=cmd_init)
+
+    p_join = sub.add_parser("join", help="Register/resume an agent and announce it")
+    p_join.add_argument("--as", dest="role", required=True)
+    p_join.add_argument("--name", default=None)
+    p_join.add_argument("--workspace", default=None)
+    p_join.add_argument("--status", default="listening")
+    p_join.set_defaults(func=cmd_join)
+
+    p_leave = sub.add_parser("leave", help="Mark an agent offline and announce it")
+    p_leave.add_argument("--as", dest="role", required=True)
+    p_leave.add_argument("--message", default=None)
+    p_leave.set_defaults(func=cmd_leave)
+
+    p_send = sub.add_parser("send", help="Atomically write the next message")
+    p_send.add_argument("--from", dest="sender", required=True)
+    p_send.add_argument(
+        "--to",
+        dest="recipient",
+        default="all",
+        help="Recipient: all, user, a role, or comma-separated roles (e.g. fixer,tester)",
+    )
+    p_send.add_argument("--status", default="message")
+    p_send.add_argument("--module", default=None)
+    p_send.add_argument("--action", default=None)
+    p_send.add_argument("--reply-to", dest="reply_to", type=int, default=None)
+    p_send.add_argument("--message", required=True)
+    p_send.add_argument("--details", default=None, help="JSON object string")
+    p_send.add_argument("--session", default=None)
+    p_send.set_defaults(func=cmd_send)
+
+    p_read = sub.add_parser("read", help="Print current state.json")
+    p_read.set_defaults(func=cmd_read)
+
+    p_agents = sub.add_parser("agents", help="Print the agent roster")
+    p_agents.set_defaults(func=cmd_agents)
+
+    p_path = sub.add_parser(
+        "path",
+        help="Print the bridge directory (or a subdir with --mkdir, e.g. artifacts)",
+    )
+    p_path.add_argument(
+        "--mkdir",
+        default=None,
+        help="Relative subdirectory inside the bridge dir to create and print",
+    )
+    p_path.set_defaults(func=cmd_path)
+
+    p_log = sub.add_parser("log", help="Print log entries as JSONL")
+    p_log.add_argument("--tail", type=int, default=20)
+    p_log.add_argument("--since", type=int, default=None)
+    p_log.set_defaults(func=cmd_log)
+
+    p_hb = sub.add_parser("heartbeat", help="Update an agent's last_seen")
+    p_hb.add_argument("--as", dest="role", required=True)
+    p_hb.add_argument("--name", default=None)
+    p_hb.add_argument("--workspace", default=None)
+    p_hb.add_argument("--status", default=None)
+    p_hb.set_defaults(func=cmd_heartbeat)
+
+    p_wait = sub.add_parser("wait", help="Poll state.json/log until a message for you")
+    p_wait.add_argument("--as", dest="as_agent", required=True)
+    p_wait.add_argument("--since", type=int, default=None)
+    p_wait.add_argument(
+        "--statuses",
+        default=None,
+        help="Comma-separated statuses to accept (default: any except heartbeat)",
+    )
+    p_wait.add_argument(
+        "--from",
+        dest="from_agents",
+        default=None,
+        help="Comma-separated sender roles to accept (e.g. user,orchestrator)",
+    )
+    p_wait.add_argument("--timeout", type=float, default=86400.0)
+    p_wait.add_argument("--interval", type=float, default=1.0)
+    p_wait.add_argument(
+        "--compact",
+        action="store_true",
+        help="Print the returned record as one compact JSON line (useful with Monitor)",
+    )
+    p_wait.set_defaults(func=cmd_wait)
+
+    p_serve = sub.add_parser("serve", help="Serve the local chat UI and API (loopback)")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.set_defaults(func=cmd_serve)
+
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
