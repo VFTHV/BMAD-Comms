@@ -61,6 +61,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Document that join only reads PROTOCOL plus the last 20 chat messages, not artifact folders. Save new work under `artifacts/<role>/<story-or-task>/`. Add an optional cleanup of finished-story artifacts, screenshots, and `tmp/` without touching `log.jsonl` or `state.json`. Never leave credentials in artifact folders.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 393) after Cursor was opened on `/tmp/bmad-comms-261224-course-subscription`.
 
+- [ ] **BC-046** — Show a loading indicator while transcription is in progress
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 401, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** After stop, the chat posts the recording to the transcribe API, but the recording card does not clearly show that the request is in flight. The user wants a loading indicator so they know transcription is happening.
+  - **Suggestion:** While the transcribe request is running, show a loading indicator on the recording card, for example above the icon or inside the card. Keep the card in a busy state until the transcript returns or the request fails.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 401): "when I stop recording and the API request is made, I want to have some loading indicator... so that user knows that the API request is sent and the transcription is happening right now. Add this as a suggestion and push to main."
+
 ## Done tickets
 
 - [x] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
