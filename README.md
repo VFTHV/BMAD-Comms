@@ -4,18 +4,32 @@ Shared, multi-agent conversation bridge for BMAD work: a branch-scoped file brid
 
 ## Contents
 
+The installable skill is `skills/bmad-comms/`:
+
 - `SKILL.md` — skill instructions for `/bmad-comms`
 - `SUGGESTIONS.md` — self-healing backlog of known flaws and improvements
+- `CHANGELOG.md` — technical history of skill and chat changes
 - `commands/bmad-comms.md` — global slash-command definition
 - `references/` — rendered `PROTOCOL.md` and `TESTER_PROMPT.md` templates
 - `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `comms.html`
 
-## Install (local layout)
+## Source of truth
 
-Copy or symlink these files into the standard user-level locations:
+This repo is the single source of truth. Author suggestions and builds in `skills/bmad-comms/`, then commit and push. Installed copies under `~/.agents/skills/bmad-comms` are runtime installs.
 
-- Skill: `~/.agents/skills/bmad-comms/` ← `SKILL.md`, `SUGGESTIONS.md`, `references/`, `scripts/`
-- Command: `~/.agents/commands/bmad-comms.md` ← `commands/bmad-comms.md`
-- Claude Code command link: `~/.claude/commands/bmad-comms.md` → `~/.agents/commands/bmad-comms.md`
+Pushing `main` is the publish. There is no separate deploy.
 
-`SKILL.md` and `commands/bmad-comms.md` currently reference `/Users/vfattakhov/.agents/skills/bmad-comms`; adjust those paths if installing under a different home directory.
+## Install
+
+```bash
+npx skills add VFTHV/BMAD-Comms -g --skill bmad-comms -a cursor -a claude-code
+npx skills update bmad-comms -g
+```
+
+From this checkout before a push:
+
+```bash
+npx skills add . -g --skill bmad-comms -a cursor -a claude-code
+```
+
+`setup_comms.py` copies the slash command into `~/.agents/commands/bmad-comms.md` when missing and symlinks `~/.claude/commands/bmad-comms.md` to that file.

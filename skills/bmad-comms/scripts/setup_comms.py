@@ -5,6 +5,7 @@
 - Renders PROTOCOL.md and TESTER_PROMPT.md from skill templates.
 - Initializes state.json/log.jsonl only when missing (or with --force to reset).
 - Ensures the local chat UI server is running on loopback and writes its port.
+- Copies the bundled slash command into ~/.agents/commands/bmad-comms.md when missing.
 - Symlinks global commands from ~/.agents/commands/*.md into ~/.claude/commands
   (skipping/reporting existing non-symlink copies; disable with --skip-command-sync).
 """
@@ -408,6 +409,13 @@ def main() -> int:
         fh.write(html)
 
     port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port)
+
+    bundled_command = os.path.join(skill_dir, "commands", "bmad-comms.md")
+    agents_command = os.path.expanduser("~/.agents/commands/bmad-comms.md")
+    if os.path.isfile(bundled_command):
+        os.makedirs(os.path.dirname(agents_command), exist_ok=True)
+        shutil.copyfile(bundled_command, agents_command)
+        print(f"command_installed={agents_command}")
 
     if not args.skip_command_sync:
         try:

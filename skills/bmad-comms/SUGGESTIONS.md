@@ -1,6 +1,6 @@
 # bmad-comms — Suggestions & Self-Healing Backlog
 
-This file lives inside the `/bmad-comms` skill directory (`/Users/vadimfattakhov/.agents/skills/bmad-comms`).
+This file lives inside the `/bmad-comms` skill. Author it in the repo at `/Users/vadimfattakhov/Coding/BMAD-Comms/skills/bmad-comms/SUGGESTIONS.md`. The installed runtime copy is `~/.agents/skills/bmad-comms/SUGGESTIONS.md`.
 It is the self-healing backlog for the command itself: flaws, gaps, confusing behavior, and improvement ideas found by any agent or by the owner while using `/bmad-comms`.
 
 ## How to add a suggestion
@@ -37,8 +37,71 @@ Never delete tickets — keep the history.
   - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
-
 ## Done tickets
+
+- [x] **BC-043** — Distinct sounds for record start, stop, paste, and cancel
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 379, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Recording is silent. Whisper desktop plays start, stop, and copied sounds. The owner wants similar cues, but different enough to tell the chat actions apart, including paste and cancel.
+  - **Suggestion:** Play short distinct Web Audio cues when recording starts, stops, a transcript is pasted, and a recording is cancelled. Keep them different from the desktop Tink / Pop / Glass sounds.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 379). Desktop uses `/System/Library/Sounds/Tink.aiff`, `Pop.aiff`, and `Glass.aiff`.
+  - **Resolved:** 2026-12-26 — sys-admin — Chat plays distinct Web Audio cues for start, stop, paste, and cancel.
+
+- [x] **BC-042** — Show elapsed recording time
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 379, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** While recording, the chat does not show elapsed time. Whisper desktop shows a timer that pauses with the recording.
+  - **Suggestion:** Show `mm:ss` on the recording card while recording or paused. Count only active recording time.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 379).
+  - **Resolved:** 2026-12-26 — sys-admin — Recording card shows `mm:ss` and pauses the timer with the recording.
+
+- [x] **BC-041** — Make attached image previews half as wide and half as tall
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 379, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Pending and sent attachment thumbnails are large. The owner wants them at least twice smaller in width and height, so the area is about four times smaller.
+  - **Suggestion:** Halve pending preview width/height (240×160 → 120×80) and sent attachment max size (220×160 → 110×80).
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 379).
+  - **Resolved:** 2026-12-26 — sys-admin — Pending previews are 120×80 and sent thumbs max 110×80.
+
+- [x] **BC-040** — Attach image as an icon with an Attach image tooltip
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 379, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Attach image is a text button. The owner wants an icon whose tooltip says `Attach image`.
+  - **Suggestion:** Replace the Attach image text button with an icon button. Keep the accessible name and tooltip as `Attach image`.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 379).
+  - **Resolved:** 2026-12-26 — sys-admin — Attach image is an icon button with tooltip and accessible name `Attach image`.
+
+- [x] **BC-039** — Recording controls as a bordered icon card like Whisper desktop
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 379, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Recording still uses text Mic / Pause / Stop / Cancel / Settings buttons. The owner wants a small bordered card immediately to the right of Attach image, with record, pause, play, and stop icons in the same state order as Whisper desktop, plus tooltips.
+  - **Suggestion:** Put a compact bordered card after Attach image. Idle shows a record icon. Recording shows stop, with pause on the right. Paused shows play/resume. Keep cancel. Put a gear icon to the right of those controls; tooltip `Recording settings`. Clicking the gear opens the settings submenu and fills the gear; clicking again closes it and unfills the gear.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 379). Match Whisper desktop / whisper-transcribe toolbar states and tooltips.
+  - **Resolved:** 2026-12-26 — sys-admin — Bordered icon card after Attach image; gear toggles and fills Recording settings.
+
+- [x] **BC-038** — Recording transcription fails with 400 endpoint unreachable
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 376, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** bridge.py
+  - **Problem:** Stopping a voice recording posts to `/api/transcribe`, and the chat shows HTTP 400 `transcription endpoint unreachable`. The API key is set. The local proxy's Python HTTPS call fails certificate verification on the python.org macOS build.
+  - **Suggestion:** Verify Whisper HTTPS with certifi or the macOS CA bundle (`/etc/ssl/cert.pem`). Restart the chat server after the bridge.py change. Surface the real SSL reason in the error text. Never log the API key.
+  - **Evidence / context:** User screenshot on 2026-12-26 (bridge seq 376) shows DevTools Preview `{error: "transcription endpoint unreachable"}` for `POST /api/transcribe`. Reproduced as `SSLCertVerificationError: unable to get local issuer certificate`.
+  - **Resolved:** 2026-12-26 — sys-admin — `transcribe_audio` now uses a CA bundle that Python on this Mac can verify, and unreachable errors include the SSL reason.
+
+- [x] **BC-037** — Make BMAD-Comms the skill source of truth and install with `npx skills`
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 370, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | other
+  - **Problem:** The live skill is edited under `~/.agents/skills/bmad-comms`, while `/Users/vadimfattakhov/Coding/BMAD-Comms` is a copy. The owner wants the repo to be the only authoring location, then install into agent directories with the standard Skills CLI.
+  - **Suggestion:** Move the skill to `skills/bmad-comms/` (SKILL.md, SUGGESTIONS.md, CHANGELOG.md, references/, scripts/, and the slash command). Replace hardcoded `/Users/vadimfattakhov/.agents/skills/bmad-comms` paths with install-relative paths. Document and use `npx skills add VFTHV/BMAD-Comms -g --skill bmad-comms` and `npx skills update bmad-comms -g`. Keep `commands/bmad-comms.md` install into `~/.agents/commands/`. Suggestions and builds happen in the repo, then commit/push when asked, then update the install.
+  - **Evidence / context:** User asked sys-admin on 2026-12-26 (bridge seq 370) whether this is possible and to add it to the command docs. Owner then asked to build it (bridge seq 373).
+  - **Resolved:** 2026-12-26 — sys-admin — Skill moved to `skills/bmad-comms/`, paths use `~/.agents/skills/bmad-comms`, and `npx skills` install/update is documented. `setup_comms.py` copies the bundled slash command into `~/.agents/commands/`.
+
 
 - [x] **BC-036** — To recipient menu clipped after composer became resizable
   - **Date:** 2026-12-26

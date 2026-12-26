@@ -2,6 +2,30 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-26 — BC-039 through BC-043
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-039, BC-040, BC-041, BC-042, BC-043
+- **Files:** `skills/bmad-comms/scripts/comms.html`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Whisper-style recording card, attach icon, smaller thumbs, timer, and sounds
+- **Body:** The composer shows an **Attach image** icon with that tooltip, then a bordered recording card. Idle is a record icon. Recording shows stop, pause on the right, cancel, and an `mm:ss` timer that counts only active time. Paused shows play/resume. A gear icon (`Recording settings`) opens the settings panel and fills while open. Pending previews are 120×80 and sent thumbs max 110×80. Start, stop, paste, and cancel play distinct Web Audio cues, different from the desktop Tink / Pop / Glass sounds.
+
+## 2026-12-26 — BC-038
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-038
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Whisper HTTPS uses a CA bundle Python can verify
+- **Body:** `transcribe_audio` now opens the Whisper URL with an SSL context loaded from certifi or `/etc/ssl/cert.pem`. The python.org macOS interpreter was failing with `CERTIFICATE_VERIFY_FAILED`, which the chat reported as HTTP 400 `transcription endpoint unreachable`. Unreachable errors now include the underlying reason.
+
+## 2026-12-26 — BC-037
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-037
+- **Files:** `README.md`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/SUGGESTIONS.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/scripts/setup_comms.py`
+- **Title:** Repo skill layout and `npx skills` install
+- **Body:** The installable skill now lives at `skills/bmad-comms/`. Hardcoded home-directory skill paths are `~/.agents/skills/bmad-comms`. README and SKILL.md document `npx skills add VFTHV/BMAD-Comms -g --skill bmad-comms` and `npx skills update bmad-comms -g`. Pushing `main` is the publish. `setup_comms.py` copies the bundled slash command into `~/.agents/commands/bmad-comms.md`.
+
 ## 2026-12-26 — BC-036
 
 - **Date:** 2026-12-26

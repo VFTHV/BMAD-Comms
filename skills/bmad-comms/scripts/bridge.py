@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 import sys
 import time
 from datetime import datetime, timezone
@@ -1006,6 +1007,25 @@ def write_whisper_settings(update: dict) -> dict:
     return settings
 
 
+def whisper_ssl_context() -> ssl.SSLContext:
+    """Verify HTTPS with certifi when present, else the macOS/system CA bundle.
+
+    The python.org macOS build often cannot see the system issuer store, which
+    made Whisper calls fail as URLError CERTIFICATE_VERIFY_FAILED.
+    """
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        context = ssl.create_default_context()
+        for cafile in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
+            if os.path.isfile(cafile):
+                context.load_verify_locations(cafile=cafile)
+                break
+        return context
+
+
 def transcribe_audio(mime: str, raw: bytes) -> str:
     settings = read_whisper_settings()
     api_key = settings.get("apiKey") or ""
@@ -1045,12 +1065,13 @@ def transcribe_audio(mime: str, raw: bytes) -> str:
         },
     )
     try:
-        with urlopen(req, timeout=60) as resp:
+        with urlopen(req, timeout=60, context=whisper_ssl_context()) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except HTTPError as exc:
         raise ValueError(f"transcription endpoint returned HTTP {exc.code}") from exc
     except URLError as exc:
-        raise ValueError("transcription endpoint unreachable") from exc
+        reason = getattr(exc, "reason", exc)
+        raise ValueError(f"transcription endpoint unreachable: {reason}") from exc
     text = payload.get("text") if isinstance(payload, dict) else None
     if not isinstance(text, str) or not text.strip():
         raise ValueError("empty transcript")
