@@ -77,6 +77,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Move the chat UI into a directory such as `scripts/comms/` or `scripts/comms-ui/`. Split markup into smaller HTML pieces by concern, put CSS in its own file, and put reusable JavaScript or TypeScript in separate modules so each file stays small. Keep `setup_comms.py` able to render and copy the chat page into the bridge directory.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 405). Measured repo file: 2305 lines, 82911 bytes.
 
+- [ ] **BC-048** — Add a Clear participant action, and kick only the card that was right-clicked
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 413, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html | bridge.py
+  - **Problem:** Right-clicking a participant card only offers **Kick out**. Kick keeps the card on the left sidebar and keeps the messages, so a kicked Amelia stays visible. The owner wants a second action, **Clear**, that removes that participant from the sidebar and clears their messages. There is also a kick bug: the owner right-clicked an Amelia that was already kicked, but the kick went to another fixer and that live fixer left. `expand_kick_targets` treats a kind alias such as `fixer` as every live `fixer-*` instance, so a kick aimed at the old `fixer` card also kicks `fixer-3.3`.
+  - **Suggestion:** Add **Clear** next to **Kick out** on the participant context menu. Clear removes that participant from the left sidebar and deletes that participant's messages from the chat. Keep Kick as disconnect-only, with the card and messages still present. Make the chat UI send the exact participant id from the right-clicked card. Make kick target that one participant only, and do not expand a kind alias onto other fixer or tester instances. Kicking an already-kicked card must not kick a different live agent.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 413). Seq 408 shows the chat UI sent `kick` to `fixer` with the message "Kicked fixer from the chat UI." Seq 411 then shows `fixer-3.3` ("Amelia (story 3.3)") left after being kicked. After that, `fixer` was `kicked` and `fixer-3.3` was `offline`.
+
 ## Done tickets
 
 - [x] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
