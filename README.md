@@ -15,9 +15,25 @@ The installable skill is `skills/bmad-comms/`:
 
 ## Source of truth
 
-This repo is the single source of truth. Author suggestions and builds in `skills/bmad-comms/`, then commit and push. Installed copies under `~/.agents/skills/bmad-comms` are runtime installs.
+This repo is the single source of truth. Author suggestions and builds in `skills/bmad-comms/`. Installed copies under `~/.agents/skills/bmad-comms` are runtime installs.
 
 Pushing `main` is the publish. There is no separate deploy.
+
+## Git workflow
+
+Log suggestions on `main`. Build suggestion work on a branch.
+
+**Log a suggestion**
+1. Stay on `main` and edit `skills/bmad-comms/SUGGESTIONS.md`.
+2. Commit and push `main`. Suggestion logs go directly to `main`.
+
+**Build a suggestion**
+1. Update local `main`.
+2. Branch from `main` as `YYMMDD-short-name`.
+3. Implement the ticket in `skills/bmad-comms/`, update `CHANGELOG.md`, and move the ticket to Done.
+4. Commit and push the branch.
+5. Merge the branch into `main` and push `main`.
+6. Refresh the install with `npx skills update bmad-comms -g`.
 
 ## Install
 

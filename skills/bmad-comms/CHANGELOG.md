@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-26 — BC-045
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-045
+- **Files:** `README.md`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/SUGGESTIONS.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`
+- **Title:** Suggestion logs go to main; suggestion builds use a branch
+- **Body:** Agents log `SUGGESTIONS.md` tickets on `main` and push `main`. Builds branch from `main` as `YYMMDD-short-name`, then commit, push the branch, merge into `main`, and push `main`. README, SKILL, SUGGESTIONS, and the slash command document that flow.
+
 ## 2026-12-26 — BC-039 through BC-043
 
 - **Date:** 2026-12-26
