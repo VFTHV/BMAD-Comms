@@ -43,8 +43,24 @@ Use `-g` so the skill lands in `~/.agents/skills/` for every project. `setup_com
 
 Owner workflow:
 1. Log suggestions and implement builds in `/Users/vadimfattakhov/Coding/BMAD-Comms/skills/bmad-comms`.
-2. Commit and push that repo when the owner asks.
+2. Follow the git workflow below, then refresh the install.
 3. Run `npx skills update bmad-comms -g` (or the `add` command above) to install the skill into the agent directories.
+
+## Git workflow
+
+Log suggestions on `main`. Build suggestion work on a branch.
+
+**Log a suggestion**
+1. Stay on `main` and edit `skills/bmad-comms/SUGGESTIONS.md`.
+2. Commit and push `main`. Suggestion logs go directly to `main`.
+
+**Build a suggestion**
+1. Update local `main`.
+2. Branch from `main` as `YYMMDD-short-name`.
+3. Implement the ticket in `skills/bmad-comms/`, update `CHANGELOG.md`, and move the ticket to Done.
+4. Commit and push the branch.
+5. Merge the branch into `main` and push `main`.
+6. Refresh the install with `npx skills update bmad-comms -g`.
 
 ## Arguments
 
@@ -108,7 +124,7 @@ Every git branch/worktree gets its own communication bridge. The bridge director
 
 ## On invocation — setup/join steps
 
-0. **Check the self-healing suggestions backlog** — read `~/.agents/skills/bmad-comms/SUGGESTIONS.md`. If `--build` was requested, implement every unfinished ticket in the repo skill (`/Users/vadimfattakhov/Coding/BMAD-Comms/skills/bmad-comms`), ask instead of guessing incomplete ones, refresh the live bridge copies, then mark implemented tickets done. Commit and push only when the owner asks. After a push, refresh the install with `npx skills update bmad-comms -g`. Otherwise, if it has open tickets (`- [ ]` under **Open tickets**), tell the user right away (see **Self-healing suggestions backlog** below) and ask whether to implement any before continuing.
+0. **Check the self-healing suggestions backlog** — read `~/.agents/skills/bmad-comms/SUGGESTIONS.md`. If `--build` was requested, implement every unfinished ticket in the repo skill (`/Users/vadimfattakhov/Coding/BMAD-Comms/skills/bmad-comms`), ask instead of guessing incomplete ones, refresh the live bridge copies, then mark implemented tickets done. Use the git workflow: branch from `main`, commit, push the branch, merge into `main`, and push `main`. After that push, refresh the install with `npx skills update bmad-comms -g`. Otherwise, if it has open tickets (`- [ ]` under **Open tickets**), tell the user right away (see **Self-healing suggestions backlog** below) and ask whether to implement any before continuing.
 1. **Workspace and branch** — use the current git worktree root (`git rev-parse --show-toplevel`) or current working directory. Never `cd` to the main checkout if in a worktree. Resolve and sanitize the current branch, and resolve the branch-scoped `BRIDGE_DIR` and `SESSION` as described in **Branch-scoped bridge (required)** above (reuse the existing branch bridge if present; otherwise use `/tmp/bmad-comms-<sanitized-branch>` / `bmad-comms-<sanitized-branch>`).
 2. **Run the setup script** from this skill directory (works for both first creation and reuse):
    ```bash
@@ -233,7 +249,7 @@ This command is self-healing: its known flaws and improvement ideas are kept in 
 
 `~/.agents/skills/bmad-comms/SUGGESTIONS.md`
 
-- **When `/bmad-comms` is invoked, the agent MUST check `SUGGESTIONS.md` first.** If `--build` was requested, implement every unfinished ticket in the repo skill, refresh the live bridge copies, and mark implemented tickets done. Commit and push only when the owner asks. After a push, refresh the install with `npx skills update bmad-comms -g`. Ask instead of guessing incomplete tickets. Without `--build`, if there are unfinished tickets (`- [ ]` under **Open tickets**), say so up front, e.g.: *"There are unfinished tickets for `/bmad-comms` in `SUGGESTIONS.md`: BC-001 — <title>; BC-002 — <title>. Do you want me to implement any of them?"* Wait for the user's decision; do not implement automatically. If there are none, continue silently.
-- **As work proceeds, any agent (or the user/owner) who finds a flaw, bug, gap, outdated instruction, or worthwhile improvement in this command** — in `SKILL.md`, `references/`, `scripts/` (`setup_comms.py`, `bridge.py`, `comms.html`), the bridge UX, or these docs — MUST add it to the **Open tickets** list in `SUGGESTIONS.md`, following the template at the top of that file (next `BC-NNN` ID, date, source, area, problem, suggestion). Also log suggestions the owner makes in chat. Mention in your summary/reply that you logged the suggestion.
+- **When `/bmad-comms` is invoked, the agent MUST check `SUGGESTIONS.md` first.** If `--build` was requested, implement every unfinished ticket in the repo skill, refresh the live bridge copies, and mark implemented tickets done. Use the git workflow: branch from `main`, commit, push the branch, merge into `main`, and push `main`. After that push, refresh the install with `npx skills update bmad-comms -g`. Ask instead of guessing incomplete tickets. Without `--build`, if there are unfinished tickets (`- [ ]` under **Open tickets**), say so up front, e.g.: *"There are unfinished tickets for `/bmad-comms` in `SUGGESTIONS.md`: BC-001 — <title>; BC-002 — <title>. Do you want me to implement any of them?"* Wait for the user's decision; do not implement automatically. If there are none, continue silently.
+- **As work proceeds, any agent (or the user/owner) who finds a flaw, bug, gap, outdated instruction, or worthwhile improvement in this command** — in `SKILL.md`, `references/`, `scripts/` (`setup_comms.py`, `bridge.py`, `comms.html`), the bridge UX, or these docs — MUST add it to the **Open tickets** list in the repo `SUGGESTIONS.md`, following the template at the top of that file (next `BC-NNN` ID, date, source, area, problem, suggestion). Author that file on `main`, then commit and push `main`. Also log suggestions the owner makes in chat. Mention in your summary/reply that you logged the suggestion.
 - **When a ticket is implemented**, mark it `- [x]`, add `Resolved: YYYY-MM-DD — <note>`, and move it to **Done tickets**. Never delete tickets.
 - Only record issues/suggestions about the `/bmad-comms` command itself here — not unrelated project bugs (send those over the bridge instead).

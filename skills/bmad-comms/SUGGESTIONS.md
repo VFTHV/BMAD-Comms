@@ -27,6 +27,22 @@ When the suggestion is implemented (typically after the owner confirms on a late
 
 Never delete tickets — keep the history.
 
+## Git workflow
+
+Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions on `main`. Build suggestion work on a branch.
+
+**Log a suggestion**
+1. Stay on `main` and add the ticket here.
+2. Commit and push `main`. Suggestion logs go directly to `main`.
+
+**Build a suggestion**
+1. Update local `main`.
+2. Branch from `main` as `YYMMDD-short-name`.
+3. Implement the ticket, update `CHANGELOG.md`, and move the ticket to Done.
+4. Commit and push the branch.
+5. Merge the branch into `main` and push `main`.
+6. Refresh the install with `npx skills update bmad-comms -g`.
+
 ## Open tickets
 
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
@@ -45,15 +61,16 @@ Never delete tickets — keep the history.
   - **Suggestion:** Document that join only reads PROTOCOL plus the last 20 chat messages, not artifact folders. Save new work under `artifacts/<role>/<story-or-task>/`. Add an optional cleanup of finished-story artifacts, screenshots, and `tmp/` without touching `log.jsonl` or `state.json`. Never leave credentials in artifact folders.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 393) after Cursor was opened on `/tmp/bmad-comms-261224-course-subscription`.
 
-- [ ] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
+## Done tickets
+
+- [x] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
   - **Date:** 2026-12-26
   - **Source:** user (bridge seq 399, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
   - **Area:** SKILL.md | SUGGESTIONS.md | other
   - **Problem:** Agents do not have a written git flow for this repo. The owner wants suggestion logs committed and pushed directly to `main`, while actual suggestion builds happen on a branch off `main`, then get pushed, merged back into `main`, and pushed.
   - **Suggestion:** Write that flow in `SUGGESTIONS.md` and `README.md`, and point `SKILL.md` at it so other agents commit, push, and merge the same way.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 399).
-
-## Done tickets
+  - **Resolved:** 2026-12-26 — sys-admin — README, SKILL, SUGGESTIONS, and the slash command now document logging on `main` and building on a branch.
 
 - [x] **BC-043** — Distinct sounds for record start, stop, paste, and cancel
   - **Date:** 2026-12-26
