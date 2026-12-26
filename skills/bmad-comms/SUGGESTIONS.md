@@ -37,6 +37,14 @@ Never delete tickets — keep the history.
   - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
+- [ ] **BC-044** — Isolate and clean per-role artifact folders between fixer sessions
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 393, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | PROTOCOL.template.md | other
+  - **Problem:** Opening the bridge folder in Cursor shows leftover `artifacts/fixer`, `artifacts/tester`, and `artifacts/orchestrator` files from earlier stories. Join does not load those files into a new agent's context, but there is no progressive disclosure, no per-story subfolder, and old notes or local env files can still be opened by a new fixer. The owner asked whether those folders should be cleaned so a new fixer is not contaminated.
+  - **Suggestion:** Document that join only reads PROTOCOL plus the last 20 chat messages, not artifact folders. Save new work under `artifacts/<role>/<story-or-task>/`. Add an optional cleanup of finished-story artifacts, screenshots, and `tmp/` without touching `log.jsonl` or `state.json`. Never leave credentials in artifact folders.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 393) after Cursor was opened on `/tmp/bmad-comms-261224-course-subscription`.
+
 ## Done tickets
 
 - [x] **BC-043** — Distinct sounds for record start, stop, paste, and cancel
