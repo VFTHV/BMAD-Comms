@@ -45,6 +45,14 @@ Never delete tickets — keep the history.
   - **Suggestion:** Document that join only reads PROTOCOL plus the last 20 chat messages, not artifact folders. Save new work under `artifacts/<role>/<story-or-task>/`. Add an optional cleanup of finished-story artifacts, screenshots, and `tmp/` without touching `log.jsonl` or `state.json`. Never leave credentials in artifact folders.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 393) after Cursor was opened on `/tmp/bmad-comms-261224-course-subscription`.
 
+- [ ] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 399, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | SUGGESTIONS.md | other
+  - **Problem:** Agents do not have a written git flow for this repo. The owner wants suggestion logs committed and pushed directly to `main`, while actual suggestion builds happen on a branch off `main`, then get pushed, merged back into `main`, and pushed.
+  - **Suggestion:** Write that flow in `SUGGESTIONS.md` and `README.md`, and point `SKILL.md` at it so other agents commit, push, and merge the same way.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 399).
+
 ## Done tickets
 
 - [x] **BC-043** — Distinct sounds for record start, stop, paste, and cancel
