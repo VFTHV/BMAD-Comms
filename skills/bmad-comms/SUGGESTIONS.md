@@ -69,6 +69,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** While the transcribe request is running, show a loading indicator on the recording card, for example above the icon or inside the card. Keep the card in a busy state until the transcript returns or the request fails.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 401): "when I stop recording and the API request is made, I want to have some loading indicator... so that user knows that the API request is sent and the transcription is happening right now. Add this as a suggestion and push to main."
 
+- [ ] **BC-047** — Split `comms.html` into smaller HTML, CSS, and JS files
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 405, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html | setup_comms.py
+  - **Problem:** The repo chat page is one large file. `skills/bmad-comms/scripts/comms.html` is 2305 lines and 82911 bytes, with about 18k characters of CSS and 56k characters of JavaScript in the same file. That makes the UI hard to change.
+  - **Suggestion:** Move the chat UI into a directory such as `scripts/comms/` or `scripts/comms-ui/`. Split markup into smaller HTML pieces by concern, put CSS in its own file, and put reusable JavaScript or TypeScript in separate modules so each file stays small. Keep `setup_comms.py` able to render and copy the chat page into the bridge directory.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 405). Measured repo file: 2305 lines, 82911 bytes.
+
 ## Done tickets
 
 - [x] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
