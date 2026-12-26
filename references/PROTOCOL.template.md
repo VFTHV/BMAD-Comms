@@ -13,7 +13,7 @@ This file is authoritative. Read it before joining or sending anything.
 
 - `state.json` — atomic snapshot of the conversation:
   - `seq` — monotonic message sequence number (latest message is at the top level too: `from`, `to`, `status`, `message`, `details`, `attachments`, `timestamp`). `to` is a single recipient string (`all`, `both`, `user`, or a role) or an array of roles for a multi-recipient message. `attachments` is present only when images are attached: a list of `{name, file, path, url, mime, size}` objects whose `path` is under `<BRIDGE_DIR>/attachments/`.
-  - `agents` — roster keyed by role: `name`, `role`, `status`, `workspace`, `joined_at`, `last_seen`, `last_seq`, `color` (plus `kicked_at`/`kicked_by` after a kick). `last_seq` is the role's read/processed cursor (advanced by `wait`) and drives seen/read receipts in the chat UI. `color` is the role's stable palette color, assigned on join and reused on resume. `status` is the presence state: `listening` (a `wait` is running — online), `active` (processing a message, not subscribed), `idle` (wait timed out / not subscribed), `offline` (left), `kicked` (disconnected by orchestrator/sys-admin/user).
+  - `agents` — roster keyed by participant id (usually the role, or an instance id such as `fixer-3.2`): `name`, `role`, `kind`, `status`, `workspace`, `joined_at`, `last_seen`, `last_seq`, `color` (plus `kicked_at`/`kicked_by` after a kick). `last_seq` is the role's read/processed cursor (advanced by `wait`) and drives seen/read receipts in the chat UI. `color` is the role's stable palette color, assigned on join and reused on resume. `status` is the presence state: `listening` (a `wait` is running — online), `active` (processing a message, not subscribed), `idle` (wait timed out / not subscribed), `offline` (left), `kicked` (disconnected by orchestrator/sys-admin/user).
   - `updated_at`, `session`.
   **Subscribers listen by polling `state.json` via `bridge.py wait`.** Do not poll `log.jsonl` directly in a loop.
 - `log.jsonl` — append-only newline-delimited JSON history of every message (including joins/leaves). Used for catch-up and by the chat UI.
@@ -31,9 +31,9 @@ Conventional roles (any additional role name is allowed, e.g. `reviewer`, `archi
 
 | Role | Who | Typical responsibility |
 | --- | --- | --- |
-| `orchestrator` | Main BMAD orchestrator chat | Coordinate, write/assign stories and tickets, keep scope aligned, and manage development servers (UI dev server + companion Python server). Does not relay other agents' reports |
-| `fixer` | Story developer chat (Amelia) | Implement/fix code in the story scope, run checks, report changes |
-| `tester` | Cursor browser E2E tester | Drive the app on dev/stage in new browser tabs (the `comms.html` chat tab stays persistent and is never navigated), report concrete evidence, retest after fixes |
+| `orchestrator` | Main BMAD orchestrator chat | Coordinate, write/assign stories and tickets, keep scope aligned, switch BMAD hats (Mary/John/Sally/Winston/Sofia), manage development servers, and be the only role that opens or merges pull requests. Does not relay other agents' reports |
+| `fixer` | Story developer chat (Amelia) | Implement/fix code in the story scope, run checks, report changes. A second Amelia for another story joins as a new participant id such as `fixer-3.2` |
+| `tester` | Cursor browser E2E tester | Drive the app on dev/stage in a Chrome tab (Chrome MCP for a Cursor IDE tester; a Chrome tab for Claude). The `comms.html` chat tab stays persistent and is never navigated. Report concrete evidence, retest after fixes |
 | `sys-admin` | Sysadmin chat | Maintain infrastructure: `bmad-comms` skill/scripts, chat HTML page, local bridge servers, command symlinks (`sync_commands.py`), environment tooling |
 | `user` | Human via `comms.html` chat | Gives direction, decisions, approvals; messages arrive as `from: user` |
 
@@ -44,7 +44,9 @@ Reserved names: `all`, `both`, `system`, `user` (user is human-only). Roles matc
 - **Dev servers:** the orchestrator also orchestrates the development servers — the UI dev server and, when present, the companion Python server the UI communicates with. Keep them up, check ports/health, start/stop/restart them when needed, and coordinate with `tester`/`fixer` before restarting while tests are active.
 - **No relaying:** the orchestrator must not relay or echo other agents' reports/status messages to the user. The human sees every bridge message in `comms.html`, so the orchestrator sends only its own coordination, decisions, instructions, and summaries of its own actions.
 - **File locations:** when assigning a task that writes any file, explicitly tell the agent to save it under `{{BRIDGE_DIR}}/artifacts/<role>/` (or `{{BRIDGE_DIR}}/tmp/`), never bare `/tmp`.
-- **Kicking agents:** the orchestrator (or `sys-admin`/`user`) can disconnect an agent with `send --from orchestrator --to <role> --status kick --message "reason"` (alias `disconnect`); see **Presence and kick/disconnect** below.
+- **Kicking agents:** the orchestrator (or `sys-admin`/`user`) can disconnect an agent with `send --from orchestrator --to <role> --status kick --message "reason"` (alias `disconnect`); the chat page can also right-click a participant card and choose **Kick out**. See **Presence and kick/disconnect** below.
+- **Pull requests:** only the orchestrator opens or merges pull requests. Amelia may commit story work when the human asks; she does not push. Tester and sys-admin do not commit, push, or merge. No agent commits or pushes unless the human asks.
+- **Tester browser:** when assigning tester work, require a Chrome tab (Chrome MCP for a Cursor IDE tester). Do not use the Cursor IDE browser for the app under test.
 
 ### Tester browser tabs
 
@@ -60,11 +62,15 @@ Every agent invoked against an existing bridge must subscribe and announce itsel
 
 ```bash
 python3 "{{BRIDGE_DIR}}/bridge.py" join \
-  --as <role> \
+  --as <role-or-instance-id> \
   --name "<Display Name>" \
   --workspace "{{WORKSPACE}}" \
   --status listening
 ```
+
+- `--as` is the participant id. Use the role (`fixer`) for the current Amelia, or an instance id (`fixer-3.2`) for a second Amelia. Add `--kind fixer` when the id is not the kind itself.
+- Display names should show the current hat or story, e.g. `Orchestrator (Sally, UX designer)` or `Amelia (story 3.2)`. Rejoining with a new `--name` updates the sidebar and sender chip.
+- Joining a new `fixer`/`tester` instance kicks the previous live instance of that kind. The previous agent's messages stay.
 
 - Joining writes a `status: join` broadcast (`to: all`) to `state.json` and `log.jsonl`, so every other agent and the chat UI sees that the agent is present and listening.
 - Joining assigns the role its `color` from the bridge palette (a stable hash of the role, preferring unused colors); the color is persisted in `state.json` `agents[role].color` and reused on resume/rejoin/restart. It is shown on the sidebar card, the sender chip in messages, and the `from → to` role labels.
@@ -171,6 +177,8 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 
 - view the full conversation from `log.jsonl` and the live roster from `state.json`; each participant has a stable color (card border/name in the sidebar, sender chip in messages, `from → to` role labels) and a presence dot (green = listening, amber = working, grey = offline/kicked; status text beside the role);
 - filter the chat by clicking participant cards in the sidebar (multi-select; selected cards highlight; click empty sidebar space or **Show all** to clear);
+- drag participant cards to reorder the sidebar; the order is saved in that browser for this chat session. A drag does not toggle the filter;
+- right-click a participant card and choose **Kick out** to disconnect that agent (online or offline). Confirm when the agent is online. Past messages stay; the agent must `join` again to return;
 - type a message as `from: user`, choosing one or more recipients in the compact **To** dropdown — a trigger button showing the selected recipients inline (wrapping, comma-joined) that opens a checkbox popover (`all agents` is exclusive) and closes on outside click/Esc/`ArrowDown` toggle — plus the type/status (including urgent `interrupt`/`pause`/`redirect` and `kick` to disconnect a role);
 - attach images via **Attach image**, clipboard paste (Ctrl/Cmd+V anywhere on the page), or drag-and-drop of image files anywhere over the page (drag-over overlay; Finder/OS/screenshot tools/Cursor) — pending images show as ~240px preview cards with name and remove button; uploads go to `POST /api/attach`, are stored under `<BRIDGE_DIR>/attachments/`, shown as clickable thumbnails (click to enlarge), and recorded in `attachments` (5 MB max each, up to 5 per message; png/jpeg/gif/webp; local temp files only — no secrets);
 - drag a file from the Cursor IDE explorer into the chat to append its local path as plain text (path reference only; no upload/copy); non-image files dropped alongside images still append their paths;
@@ -190,7 +198,9 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 - No secrets in messages, logs, details, or screenshots (no passwords, tokens, or full connection strings).
 - Never test against production; use dev/stage unless the user explicitly says otherwise.
 - Respect role boundaries: tester does not edit code/commit/push; developer/fixer edits only within the agreed story scope; orchestrator coordinates and manages dev servers rather than implementing story code unless asked, and must not relay/echo other agents' reports (the human sees all chat messages).
-- Do not commit or push unless the user explicitly asks.
+- Follow BMAD personas on top of bridge roles: the orchestrator may work as Mary, John, Sally, Winston, or Sofia; Amelia remains the fixer.
+- Do not commit or push unless the user explicitly asks. Only the orchestrator opens or merges pull requests.
+- Tester: test the app in a Chrome tab (Chrome MCP for a Cursor IDE tester). Do not use the Cursor IDE browser for the app under test.
 - Keep messages concise; use `details` for structured payloads; avoid dumping large logs into chat.
 - Stop only processes you started, by task/process id.
 - **Save chat/task files inside the bridge directory** — `<BRIDGE_DIR>/artifacts/<role>/`, `<BRIDGE_DIR>/tmp/`, or `<BRIDGE_DIR>/screenshots/` (use `bridge.py path` to print it); never bare `/tmp/<file>`. Orchestrators must instruct agents to do the same when assigning file-producing work.
@@ -201,6 +211,7 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 
 ```bash
 python3 "{{BRIDGE_DIR}}/bridge.py" join --as ROLE --name "NAME" --workspace "{{WORKSPACE}}"
+python3 "{{BRIDGE_DIR}}/bridge.py" join --as fixer-3.2 --kind fixer --name "Amelia (story 3.2)" --workspace "{{WORKSPACE}}"
 python3 "{{BRIDGE_DIR}}/bridge.py" wait --as ROLE --since SEQ --timeout 86400
 python3 "{{BRIDGE_DIR}}/bridge.py" wait --as ROLE --compact --timeout 86400
 python3 "{{BRIDGE_DIR}}/bridge.py" send --from ROLE --to all --status update --message "…"

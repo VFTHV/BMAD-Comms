@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bmad-comms</title>
+<title>__CHAT_TITLE__</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Cpath d='M14 18h36a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H30l-10 10v-10h-6a6 6 0 0 1-6-6V24a6 6 0 0 1 6-6z' fill='%23fff'/%3E%3Ccircle cx='24' cy='32' r='3' fill='%231d4ed8'/%3E%3Ccircle cx='32' cy='32' r='3' fill='%231d4ed8'/%3E%3Ccircle cx='40' cy='32' r='3' fill='%231d4ed8'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #f4f5f7;
@@ -128,14 +129,28 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 230px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-width, 230px) 6px minmax(0, 1fr);
   }
   aside {
     border-right: 1px solid var(--border);
     background: var(--panel);
     padding: 14px 12px;
     overflow-y: auto;
+    min-width: 0;
   }
+  .split-handle {
+    cursor: col-resize;
+    background: var(--border);
+    position: relative;
+  }
+  .split-handle:hover, .split-handle.dragging { background: var(--accent); }
+  .composer-handle {
+    height: 6px;
+    cursor: row-resize;
+    background: var(--border);
+    flex: none;
+  }
+  .composer-handle:hover, .composer-handle.dragging { background: var(--accent); }
   .sidebar-head {
     display: flex;
     align-items: center;
@@ -156,7 +171,7 @@
     cursor: pointer;
   }
   .sidebar-hint { margin: 8px 4px 0; }
-  .agent {
+  #agents .agent {
     border: 1px solid var(--border);
     border-left: 4px solid var(--agent-color, var(--border));
     border-radius: 10px;
@@ -167,23 +182,79 @@
     user-select: none;
     transition: border-color 0.12s ease, background 0.12s ease;
   }
-  .agent:hover { border-color: var(--accent); border-left-color: var(--agent-color, var(--accent)); }
-  .agent.selected {
+  #agents .agent:hover { border-color: var(--accent); border-left-color: var(--agent-color, var(--accent)); }
+  #agents .agent.selected {
     border-color: var(--accent);
     border-left-color: var(--agent-color, var(--accent));
     box-shadow: inset 0 0 0 1px var(--accent);
     background: color-mix(in srgb, var(--accent) 17%, var(--panel-2));
   }
-  .agent.selected .role { color: var(--accent); }
-  .agent.kicked { border-style: dashed; border-left-style: solid; }
-  .agent .name { font-weight: 600; display: flex; align-items: center; gap: 6px; color: var(--agent-color, var(--text)); }
-  .agent .role { font-family: var(--mono); font-size: 11px; color: var(--muted); }
-  .agent .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .agent.offline { opacity: 0.62; }
+  #agents .agent.selected .role { color: var(--accent); }
+  #agents .agent.kicked { border-style: dashed; border-left-style: solid; }
+  #agents .agent.dragging { opacity: 0.45; }
+  #agents .agent.drag-over { outline: 2px dashed var(--accent); }
+  #agentMenu {
+    position: fixed;
+    z-index: 40;
+    min-width: 140px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    padding: 4px;
+  }
+  #agentMenu[hidden] { display: none; }
+  #agentMenu button {
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--danger);
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font: inherit;
+  }
+  #agentMenu button:hover { background: var(--panel-2); }
+  #agents .agent .name { font-weight: 600; display: flex; align-items: center; gap: 6px; color: var(--agent-color, var(--text)); }
+  #agents .agent .role { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  #agents .agent .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  #agents .agent.offline { opacity: 0.62; }
   section.chat {
     min-height: 0;
     display: flex;
     flex-direction: column;
+    position: relative;
+  }
+  .chat-find {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .chat-find input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+  }
+  .jump-latest {
+    position: absolute;
+    right: 18px;
+    bottom: calc(var(--composer-height, 168px) + 18px);
+    z-index: 40;
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    background: var(--panel);
   }
   #messages {
     flex: 1;
@@ -208,6 +279,8 @@
     padding: 8px 12px;
     word-wrap: break-word;
     overflow-wrap: anywhere;
+    user-select: text;
+    cursor: text;
   }
   .msg.hidden { display: none; }
   .msg.user {
@@ -330,7 +403,12 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    height: var(--composer-height, auto);
+    min-height: 140px;
+    max-height: 60vh;
+    overflow: auto;
   }
+  .composer textarea { flex: 1; max-height: none; }
   .composer.drag-over {
     outline: 2px dashed var(--accent);
     outline-offset: -4px;
@@ -361,10 +439,12 @@
   .to-trigger .chevron { flex: none; font-size: 10px; color: var(--muted); transition: transform 0.12s ease; }
   .to-trigger[aria-expanded="true"] .chevron { transform: rotate(180deg); }
   .to-popover {
-    position: absolute;
+    /* Fixed so the upward menu is not clipped by .composer { overflow: auto }
+       after the panel became resizable (BC-035). */
+    position: fixed;
     left: 0;
-    bottom: calc(100% + 4px);
-    z-index: 60;
+    top: 0;
+    z-index: 80;
     min-width: 220px;
     max-width: min(340px, 80vw);
     max-height: 260px;
@@ -417,7 +497,34 @@
   }
   textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   button { cursor: pointer; }
-  button.attach-button { font-size: 12px; }
+  button.attach-button, button.mic-button, button.settings-button { font-size: 12px; }
+  .record-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .record-bar[hidden], .settings-panel[hidden] { display: none !important; }
+  .settings-panel {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    background: var(--panel-2);
+    display: grid;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .settings-panel label { display: flex; align-items: center; gap: 6px; color: var(--text); }
+  .settings-panel input[type="text"], .settings-panel input[type="password"], .settings-panel input#whisperApiKey {
+    width: 100%;
+    font: inherit;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+  }
   button.send {
     background: var(--accent);
     color: var(--accent-ink);
@@ -496,6 +603,7 @@
   }
   @media (max-width: 760px) {
     main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    .split-handle, .composer-handle { display: none; }
     aside {
       border-right: none;
       border-bottom: 1px solid var(--border);
@@ -508,14 +616,14 @@
     .sidebar-head { margin: 0; }
     aside h2 { display: none; }
     .sidebar-hint { display: none; }
-    .agent { margin-bottom: 0; min-width: 150px; }
+    #agents .agent { margin-bottom: 0; min-width: 150px; }
     header .path { max-width: 100%; }
   }
 </style>
 </head>
 <body>
 <header>
-  <h1>bmad-comms</h1>
+  <h1>__CHAT_TITLE__</h1>
   <span class="pill" id="sessionPill">session: —</span>
   <span class="pill"><span class="dot" id="connDot"></span><span id="connLabel">connecting…</span></span>
   <span class="pill filter-pill" id="filterPill" hidden></span>
@@ -528,10 +636,19 @@
       <button type="button" class="clear-filter" id="clearFilterButton" title="Clear participant filter" hidden>Show all</button>
     </div>
     <div id="agents"></div>
-    <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Dot: green = listening, amber = working, grey = offline.</div>
+    <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Drag cards to reorder. Right-click a card to kick. Dot: green = listening, amber = working, grey = offline.</div>
   </aside>
+  <div class="split-handle" id="sidebarHandle" title="Drag to resize participants"></div>
+  <div id="agentMenu" hidden>
+    <button type="button" id="kickAgentBtn">Kick out</button>
+  </div>
   <section class="chat">
+    <div class="chat-find">
+      <input id="findInput" type="search" placeholder="find in the chat" autocomplete="off">
+    </div>
     <div id="messages"><div class="empty">No messages yet. Say something below — every message is written to <code>log.jsonl</code> and <code>state.json</code> and wakes listening agents.</div></div>
+    <button type="button" class="jump-latest" id="jumpLatest" hidden>↓ Jump to latest</button>
+    <div class="composer-handle" id="composerHandle" title="Drag to resize composer"></div>
     <form class="composer" id="composer">
       <div class="composer-row">
         <label for="toTrigger">To</label>
@@ -563,7 +680,25 @@
           <option value="kick">kick (urgent, disconnects role)</option>
         </select>
         <button type="button" class="attach-button" id="attachButton" title="Attach image(s)">Attach image</button>
+        <button type="button" class="mic-button" id="micButton" title="Record voice">Mic</button>
+        <button type="button" class="settings-button" id="settingsButton" title="Voice and hotkey settings">Settings</button>
         <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+      </div>
+      <div class="record-bar" id="recordBar" hidden>
+        <span id="recordStatus">Recording</span>
+        <button type="button" id="pauseRecordBtn">Pause</button>
+        <button type="button" id="stopRecordBtn">Stop</button>
+        <button type="button" id="cancelRecordBtn">Cancel</button>
+      </div>
+      <div class="settings-panel" id="settingsPanel" hidden>
+        <label for="whisperApiKey">OpenAI API key</label>
+        <input id="whisperApiKey" name="whisperApiKey" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="sk-...">
+        <label><input id="pasteTranscript" type="checkbox" checked> Paste transcript into the message box</label>
+        <label><input id="copyTranscript" type="checkbox" checked> Copy transcript to the clipboard</label>
+        <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
+        <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
+        <button type="button" id="saveSettingsBtn">Save settings</button>
+        <span class="hint" id="settingsHint">The API key stays on this machine and is never written to chat logs.</span>
       </div>
       <div class="pending-attachments" id="pendingAttachments" hidden></div>
       <textarea id="messageInput" placeholder="Type a message for the agents… (Enter to send, Shift+Enter for newline). Paste/drop images to attach; drop a file path to reference it."></textarea>
@@ -602,6 +737,19 @@
   const lightbox = $("lightbox");
   const lightboxImg = $("lightboxImg");
   const errorText = $("errorText");
+  const findInput = $("findInput");
+  const jumpLatest = $("jumpLatest");
+  const micButton = $("micButton");
+  const settingsButton = $("settingsButton");
+  const settingsPanel = $("settingsPanel");
+  const recordBar = $("recordBar");
+  const recordStatus = $("recordStatus");
+  const pauseRecordBtn = $("pauseRecordBtn");
+  const stopRecordBtn = $("stopRecordBtn");
+  const cancelRecordBtn = $("cancelRecordBtn");
+  const sidebarHandle = $("sidebarHandle");
+  const composerHandle = $("composerHandle");
+  const chatSection = document.querySelector("section.chat");
   const connDot = $("connDot");
   const connLabel = $("connLabel");
   const sessionPill = $("sessionPill");
@@ -778,6 +926,7 @@
     }
     if (syncUi) {
       renderToPopover();
+      placeToPopover();
       if (keepFocus) {
         const again = Array.from(toPopover.querySelectorAll('input[type="checkbox"]'))
           .find((el) => el.value === focusValue);
@@ -794,6 +943,17 @@
     lastToOptionsHtml = html;
     pendingToOptions = null;
     renderToPopover();
+    placeToPopover();
+  };
+
+  const placeToPopover = () => {
+    if (!toPopoverOpen) return;
+    const rect = toTrigger.getBoundingClientRect();
+    const width = toPopover.offsetWidth || 220;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    toPopover.style.left = `${Math.round(left)}px`;
+    toPopover.style.top = "auto";
+    toPopover.style.bottom = `${Math.round(window.innerHeight - rect.top + 4)}px`;
   };
 
   const setToPopoverOpen = (open) => {
@@ -802,6 +962,7 @@
     toTrigger.setAttribute("aria-expanded", toPopoverOpen ? "true" : "false");
     if (toPopoverOpen) {
       renderToPopover();
+      placeToPopover();
     } else if (pendingToOptions) {
       applyToOptions(pendingToOptions.html, pendingToOptions.roles);
     }
@@ -849,6 +1010,14 @@
     }
   };
 
+  const findQuery = () => (findInput.value || "").trim().toLowerCase();
+
+  const messageMatchesFind = (el) => {
+    const query = findQuery();
+    if (!query) return true;
+    return (el.textContent || "").toLowerCase().includes(query);
+  };
+
   const applyFilter = () => {
     const msgs = messagesEl.querySelectorAll(".msg");
     let visible = 0;
@@ -857,25 +1026,57 @@
       try {
         toParts = JSON.parse(el.dataset.to || "[]");
       } catch { toParts = []; }
-      const match = messageMatchesFilter(el.dataset.from, toParts, selectedParticipants);
+      const match = messageMatchesFilter(el.dataset.from, toParts, selectedParticipants)
+        && messageMatchesFind(el);
       el.classList.toggle("hidden", !match);
       if (match) visible += 1;
     });
     messagesEl.querySelectorAll(".filter-empty").forEach((node) => node.remove());
-    if (selectedParticipants.size && msgs.length && visible === 0) {
+    if ((selectedParticipants.size || findQuery()) && msgs.length && visible === 0) {
       const empty = document.createElement("div");
       empty.className = "empty filter-empty";
-      empty.textContent = "No messages match the selected participants.";
+      empty.textContent = findQuery()
+        ? "No messages match this search."
+        : "No messages match the selected participants.";
       messagesEl.appendChild(empty);
     }
     updateFilterIndicator();
     applyParticipantClasses();
   };
 
+  const orderStorageKey = () =>
+    `bmad-comms-order-${(window.__BMAD_SESSION || "default")}`;
+
+  const loadParticipantOrder = () => {
+    try {
+      const raw = localStorage.getItem(orderStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((role) => typeof role === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const saveParticipantOrder = (roles) => {
+    try {
+      localStorage.setItem(orderStorageKey(), JSON.stringify(roles));
+    } catch {}
+  };
+
+  const sortAgents = (agents) => {
+    const order = loadParticipantOrder();
+    const rank = new Map(order.map((role, index) => [role, index]));
+    return agents.slice().sort((a, b) => {
+      const ai = rank.has(a.role) ? rank.get(a.role) : Number.POSITIVE_INFINITY;
+      const bi = rank.has(b.role) ? rank.get(b.role) : Number.POSITIVE_INFINITY;
+      if (ai !== bi) return ai - bi;
+      return String(a.joined_at || "").localeCompare(String(b.joined_at || ""));
+    });
+  };
+
   const renderAgents = (state) => {
-    const agents = Object.values(state?.agents || {}).sort((a, b) =>
-      String(a.joined_at || "").localeCompare(String(b.joined_at || ""))
-    );
+    if (state && state.session) window.__BMAD_SESSION = state.session;
+    const agents = sortAgents(Object.values(state?.agents || {}));
     knownAgents = agents.map((a) => a.role);
     agentColors = {};
     agents.forEach((a) => {
@@ -917,7 +1118,7 @@
         const classes = ["agent", online ? "" : (busy ? "busy" : "offline"), a.status === "kicked" ? "kicked" : ""].filter(Boolean).join(" ");
         const dotClass = online ? "on" : (busy ? "busy" : "");
         const ws = a.workspace ? `<div class="meta" title="${esc(a.workspace)}">${esc(a.workspace.split("/").slice(-2).join("/"))}</div>` : "";
-        return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" role="button" tabindex="0" aria-pressed="false" title="Click to filter chat by this participant">
+        return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" data-status="${esc(a.status || "")}" draggable="true" role="button" tabindex="0" aria-pressed="false" title="Click to filter, drag to reorder, right-click to kick">
           <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
           <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}</div>
           <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
@@ -1078,9 +1279,30 @@
     });
   };
 
+  let unseenBelow = 0;
+
+  const distanceFromBottom = () =>
+    messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+
+  const isNearBottom = () => distanceFromBottom() < 120;
+
+  const updateJumpLatest = () => {
+    const farUp = distanceFromBottom() > Math.max(messagesEl.clientHeight, 480);
+    jumpLatest.hidden = !farUp;
+    jumpLatest.textContent = unseenBelow > 0
+      ? `↓ ${unseenBelow} new message${unseenBelow === 1 ? "" : "s"}`
+      : "↓ Jump to latest";
+  };
+
+  const scrollToLatest = () => {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    unseenBelow = 0;
+    updateJumpLatest();
+  };
+
   const appendEntries = (entries) => {
     if (!entries.length) return;
-    const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
+    const nearBottom = isNearBottom();
     if (initialLoad) {
       messagesEl.innerHTML = "";
       initialLoad = false;
@@ -1089,7 +1311,10 @@
     messagesEl.insertAdjacentHTML("beforeend", entries.map(messageHtml).join(""));
     applyFilter();
     if (nearBottom || entries.some((e) => e.from === "user")) {
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+      scrollToLatest();
+    } else {
+      unseenBelow += entries.length;
+      updateJumpLatest();
     }
     const latest = entries[entries.length - 1];
     lastSeq = Math.max(lastSeq, ...entries.map((e) => Number(e.seq) || 0));
@@ -1265,7 +1490,22 @@
     applyFilter();
   });
 
+  const agentMenu = $("agentMenu");
+  const kickAgentBtn = $("kickAgentBtn");
+  let menuRole = "";
+  let dragRole = "";
+  let suppressCardClick = false;
+
+  const hideAgentMenu = () => {
+    agentMenu.hidden = true;
+    menuRole = "";
+  };
+
   agentsEl.addEventListener("click", (ev) => {
+    if (suppressCardClick) {
+      suppressCardClick = false;
+      return;
+    }
     const card = ev.target.closest(".agent");
     if (!card) return;
     const role = card.dataset.role;
@@ -1273,6 +1513,97 @@
     if (selectedParticipants.has(role)) selectedParticipants.delete(role);
     else selectedParticipants.add(role);
     applyFilter();
+  });
+
+  agentsEl.addEventListener("contextmenu", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (!card) return;
+    ev.preventDefault();
+    menuRole = card.dataset.role || "";
+    if (!menuRole) return;
+    agentMenu.hidden = false;
+    agentMenu.style.left = `${Math.min(ev.clientX, window.innerWidth - 160)}px`;
+    agentMenu.style.top = `${Math.min(ev.clientY, window.innerHeight - 48)}px`;
+  });
+
+  kickAgentBtn.addEventListener("click", async () => {
+    const role = menuRole;
+    hideAgentMenu();
+    if (!role) return;
+    const card = agentsEl.querySelector(`.agent[data-role="${CSS.escape(role)}"]`);
+    const status = card ? card.dataset.status : "";
+    const online = status === "listening" || status === "active";
+    if (online && !window.confirm(`Kick ${role} out of this chat? Their messages will stay.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(API_BASE + "/api/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: role,
+          status: "kick",
+          message: `Kicked ${role} from the chat UI. Messages are kept.`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      await poll();
+    } catch (err) {
+      errorText.textContent = `Kick failed: ${err.message}`;
+    }
+  });
+
+  document.addEventListener("click", (ev) => {
+    if (!agentMenu.hidden && !ev.target.closest("#agentMenu")) hideAgentMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") hideAgentMenu();
+  });
+
+  agentsEl.addEventListener("dragstart", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (!card) return;
+    dragRole = card.dataset.role || "";
+    suppressCardClick = true;
+    card.classList.add("dragging");
+    if (ev.dataTransfer) {
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", dragRole);
+    }
+  });
+  agentsEl.addEventListener("dragend", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (card) card.classList.remove("dragging");
+    agentsEl.querySelectorAll(".agent.drag-over").forEach((node) => node.classList.remove("drag-over"));
+    dragRole = "";
+  });
+  agentsEl.addEventListener("dragover", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (!card || !dragRole) return;
+    ev.preventDefault();
+    card.classList.add("drag-over");
+  });
+  agentsEl.addEventListener("dragleave", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (card) card.classList.remove("drag-over");
+  });
+  agentsEl.addEventListener("drop", (ev) => {
+    const card = ev.target.closest(".agent");
+    if (!card || !dragRole) return;
+    ev.preventDefault();
+    const targetRole = card.dataset.role;
+    card.classList.remove("drag-over");
+    if (!targetRole || targetRole === dragRole) return;
+    const roles = Array.from(agentsEl.querySelectorAll(".agent")).map((node) => node.dataset.role);
+    const from = roles.indexOf(dragRole);
+    const to = roles.indexOf(targetRole);
+    if (from < 0 || to < 0) return;
+    roles.splice(from, 1);
+    roles.splice(to, 0, dragRole);
+    saveParticipantOrder(roles);
+    lastAgentsSig = "";
+    poll();
   });
 
   agentsEl.addEventListener("keydown", (ev) => {
@@ -1458,6 +1789,289 @@
       composer.requestSubmit();
     }
   });
+
+  const CYCLE_TYPES = ["message", "question", "instruction"];
+  const isTypeCycleHotkey = (ev) => {
+    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey) return false;
+    return ev.key === ">" || (ev.shiftKey && (ev.key === "." || ev.code === "Period"));
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (!isTypeCycleHotkey(ev)) return;
+    ev.preventDefault();
+    const current = statusSelect.value;
+    const index = CYCLE_TYPES.indexOf(current);
+    statusSelect.value = CYCLE_TYPES[(index + 1) % CYCLE_TYPES.length];
+  });
+
+  findInput.addEventListener("input", () => applyFilter());
+  jumpLatest.addEventListener("click", () => scrollToLatest());
+  messagesEl.addEventListener("scroll", () => {
+    if (isNearBottom()) unseenBelow = 0;
+    updateJumpLatest();
+  }, { passive: true });
+
+  const layoutKey = (name) =>
+    `bmad-comms-${name}-${(window.__BMAD_SESSION || "default")}`;
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const applySavedLayout = () => {
+    try {
+      const sidebarWidth = Number(localStorage.getItem(layoutKey("sidebar")));
+      const composerHeight = Number(localStorage.getItem(layoutKey("composer")));
+      if (sidebarWidth) document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
+      if (composerHeight) document.documentElement.style.setProperty("--composer-height", `${composerHeight}px`);
+    } catch {}
+  };
+  applySavedLayout();
+
+  const bindDrag = (handle, axis) => {
+    handle.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      handle.classList.add("dragging");
+      handle.setPointerCapture(ev.pointerId);
+      const start = axis === "x" ? ev.clientX : ev.clientY;
+      const startSidebar = document.getElementById("sidebar").getBoundingClientRect().width;
+      const startComposer = composer.getBoundingClientRect().height;
+      const onMove = (moveEv) => {
+        if (axis === "x") {
+          const next = clamp(startSidebar + (moveEv.clientX - start), 160, Math.min(480, window.innerWidth * 0.5));
+          document.documentElement.style.setProperty("--sidebar-width", `${next}px`);
+        } else {
+          const next = clamp(startComposer - (moveEv.clientY - start), 140, Math.min(window.innerHeight * 0.6, 520));
+          document.documentElement.style.setProperty("--composer-height", `${next}px`);
+        }
+        if (toPopoverOpen) placeToPopover();
+      };
+      const onUp = () => {
+        handle.classList.remove("dragging");
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onUp);
+        try {
+          if (axis === "x") {
+            localStorage.setItem(layoutKey("sidebar"), String(Math.round(document.getElementById("sidebar").getBoundingClientRect().width)));
+          } else {
+            localStorage.setItem(layoutKey("composer"), String(Math.round(composer.getBoundingClientRect().height)));
+          }
+        } catch {}
+      };
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onUp);
+    });
+  };
+  bindDrag(sidebarHandle, "x");
+  bindDrag(composerHandle, "y");
+  window.addEventListener("resize", () => {
+    if (toPopoverOpen) placeToPopover();
+  });
+  composer.addEventListener("scroll", () => {
+    if (toPopoverOpen) placeToPopover();
+  }, { passive: true });
+
+  let whisperSettings = {
+    hasKey: false,
+    pasteIntoChat: true,
+    copyToClipboard: true,
+    hotkeys: { record: "Control+R", pause: "Control+P" },
+  };
+  let mediaStream = null;
+  let mediaRecorder = null;
+  let recordChunks = [];
+  let recordState = "idle";
+
+  const hotkeyMatches = (ev, spec) => {
+    const parts = String(spec || "").split("+").map((part) => part.trim()).filter(Boolean);
+    if (!parts.length) return false;
+    const key = parts[parts.length - 1].toLowerCase();
+    const needCtrl = parts.some((part) => /^(control|ctrl)$/i.test(part));
+    const needMeta = parts.some((part) => /^(meta|cmd|command)$/i.test(part));
+    const needAlt = parts.some((part) => /^(alt|option)$/i.test(part));
+    const needShift = parts.some((part) => /^shift$/i.test(part));
+    if (Boolean(ev.ctrlKey) !== needCtrl) return false;
+    if (Boolean(ev.metaKey) !== needMeta) return false;
+    if (Boolean(ev.altKey) !== needAlt) return false;
+    if (Boolean(ev.shiftKey) !== needShift) return false;
+    return ev.key.toLowerCase() === key;
+  };
+
+  const loadWhisperSettings = async () => {
+    try {
+      const data = await getJson("/api/whisper-settings");
+      whisperSettings = { ...whisperSettings, ...data, hotkeys: { ...whisperSettings.hotkeys, ...(data.hotkeys || {}) } };
+      $("pasteTranscript").checked = whisperSettings.pasteIntoChat !== false;
+      $("copyTranscript").checked = whisperSettings.copyToClipboard !== false;
+      $("hotkeyRecord").value = whisperSettings.hotkeys.record || "Control+R";
+      $("hotkeyPause").value = whisperSettings.hotkeys.pause || "Control+P";
+      $("whisperApiKey").placeholder = whisperSettings.hasKey ? "saved on this machine" : "sk-...";
+    } catch {}
+  };
+
+  const setRecordUi = () => {
+    const active = recordState === "recording" || recordState === "paused";
+    recordBar.hidden = !active;
+    micButton.textContent = active ? "Recording" : "Mic";
+    pauseRecordBtn.textContent = recordState === "paused" ? "Resume" : "Pause";
+    recordStatus.textContent = recordState === "paused" ? "Paused" : "Recording";
+  };
+
+  const stopTracks = () => {
+    if (mediaStream) mediaStream.getTracks().forEach((track) => track.stop());
+    mediaStream = null;
+  };
+
+  const cancelRecording = () => {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      mediaRecorder.onstop = null;
+      try { mediaRecorder.stop(); } catch {}
+    }
+    mediaRecorder = null;
+    recordChunks = [];
+    recordState = "idle";
+    stopTracks();
+    setRecordUi();
+  };
+
+  const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      resolve(result.includes(",") ? result.split(",", 2)[1] : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.readAsDataURL(blob);
+  });
+
+  const finishRecording = async () => {
+    if (!mediaRecorder) return;
+    const recorder = mediaRecorder;
+    const blob = await new Promise((resolve) => {
+      recorder.onstop = () => resolve(new Blob(recordChunks, { type: recorder.mimeType || "audio/webm" }));
+      if (recorder.state !== "inactive") recorder.stop();
+      else resolve(new Blob(recordChunks, { type: recorder.mimeType || "audio/webm" }));
+    });
+    mediaRecorder = null;
+    recordChunks = [];
+    recordState = "idle";
+    stopTracks();
+    setRecordUi();
+    if (!blob.size) {
+      errorText.textContent = "No audio captured.";
+      return;
+    }
+    recordStatus.textContent = "Transcribing";
+    try {
+      const data = await blobToBase64(blob);
+      const res = await fetch(API_BASE + "/api/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mime: blob.type || "audio/webm", data }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+      const text = String(payload.text || "").trim();
+      if (!text) throw new Error("empty transcript");
+      if (whisperSettings.pasteIntoChat !== false) {
+        input.value = input.value ? `${input.value.trim()} ${text}` : text;
+        input.focus();
+      }
+      if (whisperSettings.copyToClipboard !== false && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+    } catch (err) {
+      errorText.textContent = `Transcription failed: ${err.message}`;
+    }
+  };
+
+  const startRecording = async () => {
+    if (recordState !== "idle") return;
+    errorText.textContent = "";
+    if (!whisperSettings.hasKey) {
+      settingsPanel.hidden = false;
+      errorText.textContent = "Enter an OpenAI API key in Settings before recording.";
+      return;
+    }
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordChunks = [];
+      mediaRecorder = new MediaRecorder(mediaStream);
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size) recordChunks.push(ev.data);
+      };
+      mediaRecorder.start();
+      recordState = "recording";
+      setRecordUi();
+    } catch (err) {
+      stopTracks();
+      errorText.textContent = `Microphone failed: ${err.message}`;
+    }
+  };
+
+  const togglePauseRecording = () => {
+    if (!mediaRecorder) return;
+    if (recordState === "recording") {
+      mediaRecorder.pause();
+      recordState = "paused";
+    } else if (recordState === "paused") {
+      mediaRecorder.resume();
+      recordState = "recording";
+    }
+    setRecordUi();
+  };
+
+  micButton.addEventListener("click", () => {
+    if (recordState === "idle") startRecording();
+    else finishRecording();
+  });
+  pauseRecordBtn.addEventListener("click", () => togglePauseRecording());
+  stopRecordBtn.addEventListener("click", () => finishRecording());
+  cancelRecordBtn.addEventListener("click", () => cancelRecording());
+  settingsButton.addEventListener("click", () => {
+    settingsPanel.hidden = !settingsPanel.hidden;
+  });
+  $("saveSettingsBtn").addEventListener("click", async () => {
+    const body = {
+      pasteIntoChat: $("pasteTranscript").checked,
+      copyToClipboard: $("copyTranscript").checked,
+      hotkeys: {
+        record: $("hotkeyRecord").value.trim() || "Control+R",
+        pause: $("hotkeyPause").value.trim() || "Control+P",
+      },
+    };
+    const key = $("whisperApiKey").value.trim();
+    if (key) body.apiKey = key;
+    try {
+      const res = await fetch(API_BASE + "/api/whisper-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+      $("whisperApiKey").value = "";
+      await loadWhisperSettings();
+      $("settingsHint").textContent = "Settings saved on this machine.";
+    } catch (err) {
+      errorText.textContent = `Settings failed: ${err.message}`;
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && (recordState === "recording" || recordState === "paused")) {
+      ev.preventDefault();
+      cancelRecording();
+      return;
+    }
+    if (hotkeyMatches(ev, whisperSettings.hotkeys.record)) {
+      ev.preventDefault();
+      if (recordState === "idle") startRecording();
+      else finishRecording();
+      return;
+    }
+    if (hotkeyMatches(ev, whisperSettings.hotkeys.pause) && (recordState === "recording" || recordState === "paused")) {
+      ev.preventDefault();
+      togglePauseRecording();
+    }
+  });
+
+  loadWhisperSettings();
 
   // Compact multi-select "To" dropdown (BC-013): a trigger showing selected
   // recipients inline plus a checkbox popover. `toSelect` stays as hidden state.

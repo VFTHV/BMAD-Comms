@@ -1,0 +1,66 @@
+# bmad-comms changelog
+
+Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
+
+## 2026-12-26 — BC-036
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-036
+- **Files:** `scripts/comms.html`, `CHANGELOG.md`, `SUGGESTIONS.md`
+
+### BC-036 — To recipient menu clipped by the resizable composer
+
+The To checkbox popover is `position: fixed` and placed from the trigger's viewport rect, opening upward. Composer `overflow: auto` from the resize work no longer clips the menu. The popover is repositioned while the composer or sidebar is dragged, on window resize, and when the composer scrolls. z-index is 80.
+
+## 2026-12-26 — BC-028 through BC-035
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-028, BC-029, BC-030, BC-031, BC-032, BC-033, BC-034, BC-035
+- **Files:** `scripts/comms.html`, `scripts/bridge.py`, `scripts/setup_comms.py`, `CHANGELOG.md`, `SUGGESTIONS.md`
+
+### BC-028 — Distinctive default chat icon and a branch-named page title
+
+`comms.html` now ships an SVG favicon (blue rounded square with a chat bubble). `setup_comms.py` replaces `__CHAT_TITLE__` with `Comms {branch}`, derived from the session name `bmad-comms-{branch}`. The header `h1` uses the same title.
+
+### BC-029 — Voice record and Whisper transcription in the chat composer
+
+The composer has a **Mic** button immediately after **Attach image**, plus **Settings**. Recording shows Pause / Stop / Cancel. Escape cancels. Default page hotkeys: `Control+R` start or stop-and-transcribe, `Control+P` pause/resume. Settings store the OpenAI API key in `<bridge>/.whisper_settings.json` mode `0600`. The browser posts audio to `POST /api/transcribe`; the loopback server calls the Whisper `/audio/transcriptions` endpoint. The key is never returned by `GET /api/whisper-settings` and is not written to chat logs. Paste-into-composer and copy-to-clipboard default to true and can be turned off independently. Hotkeys are editable in Settings.
+
+### BC-030 — Jump-to-latest button when the chat is scrolled up
+
+When the message list is more than one viewport (or 480px) above the bottom, a floating **Jump to latest** button appears above the composer. New messages while scrolled up increment a count on the button and do not yank the viewport. Clicking the button, sending as the user, or scrolling back to the bottom re-engages follow.
+
+### BC-031 — Agent message text cannot be selected or copied
+
+Sidebar card rules are scoped to `#agents .agent`. Message bubbles use `user-select: text`, so received agent messages can be selected and copied like user messages.
+
+### BC-032 — Find-in-chat box that filters messages
+
+A search field with placeholder `find in the chat` sits at the top of the chat pane. It filters messages by case-insensitive text and combines with the participant filter. An empty result shows `No messages match this search.`
+
+### BC-033 — Cycle composer message type with a Cursor-style hotkey
+
+While the message box is focused, **Cmd+>** on Mac or **Ctrl+>** on Windows/Linux cycles `message` → `question` → `instruction`. Other types stay on the Type dropdown.
+
+### BC-034 — Technical changelog of bmad-comms title and body changes
+
+Added this `CHANGELOG.md` in the skill directory.
+
+### BC-035 — Drag to resize the participant sidebar and the composer panel
+
+A vertical handle between the sidebar and chat resizes the participants bar. A horizontal handle above the composer resizes the whole composer panel. Sizes persist in `localStorage` per session. Mobile layout hides the handles.
+
+## 2026-12-26 — `/speak` default mode
+
+- **Date:** 2026-12-26
+- **Files:** `~/.agents/commands/speak.md`
+- **Title:** `/speak` defaults to simple mode
+- **Body:** Player controls are shown only for `/speak player`. Simple fire-and-forget speech is the default.
+
+## 2026-12-25 — BC-019 through BC-027
+
+- **Date:** 2026-12-25
+- **Tickets:** BC-019, BC-020, BC-021, BC-022, BC-024, BC-025, BC-026, BC-027
+- **Files:** `SKILL.md`, `scripts/bridge.py`, `scripts/setup_comms.py`, `scripts/comms.html`, protocol templates, `/bmad-comms` command
+- **Title:** Discovery, multi-instance agents, kick menu, sidebar reorder, `--build`, tester Chrome, display names, PR ownership
+- **Body:** Bare `/bmad-comms` joins the branch bridge. `--build` implements open suggestions. A second Amelia joins as a separate participant id. Right-click **Kick out** disconnects a role and keeps messages. Sidebar cards drag-reorder in `localStorage`. Tester UI work uses a Chrome tab. Display names can include persona/story. Only the orchestrator opens or merges PRs.

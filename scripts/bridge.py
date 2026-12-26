@@ -26,7 +26,9 @@ import sys
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import Request, urlopen
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(BASE_DIR, "state.json")
@@ -34,11 +36,23 @@ LOG_FILE = os.path.join(BASE_DIR, "log.jsonl")
 LOCK_FILE = os.path.join(BASE_DIR, "bridge.lock")
 HTML_FILE = os.path.join(BASE_DIR, "comms.html")
 ATTACHMENTS_DIR = os.path.realpath(os.path.join(BASE_DIR, "attachments"))
+WHISPER_SETTINGS_FILE = os.path.join(BASE_DIR, ".whisper_settings.json")
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
+DEFAULT_WHISPER_SETTINGS = {
+    "apiKey": "",
+    "pasteIntoChat": True,
+    "copyToClipboard": True,
+    "hotkeys": {"record": "Control+R", "pause": "Control+P"},
+    "endpoint": "https://api.openai.com/v1/audio/transcriptions",
+    "model": "whisper-1",
+}
 
 POLL_INTERVAL = 1.0
 HEARTBEAT_INTERVAL = 15.0
 RESERVED_ROLES = {"all", "both", "system"}
 ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
+KIND_ROLES = ("orchestrator", "fixer", "tester", "sys-admin")
+REPLACEABLE_KINDS = {"fixer", "tester"}
 URGENT_STATUSES = {"interrupt", "pause", "redirect", "kick", "disconnect"}
 # A `kick`/`disconnect` record asks the targeted agent to stop listening and leave.
 KICK_STATUSES = {"kick", "disconnect"}
@@ -135,11 +149,43 @@ def recipient_list(recipient) -> list[str]:
     return []
 
 
+def participant_kind(participant_id: str) -> str:
+    """Map a participant id to its kind (`fixer-3.2` → `fixer`)."""
+    if participant_id in KIND_ROLES:
+        return participant_id
+    for kind in KIND_ROLES:
+        if participant_id.startswith(kind + "-"):
+            return kind
+    return participant_id
+
+
 def is_addressed_to(recipient, role: str) -> bool:
+    kind = participant_kind(role)
     for part in recipient_list(recipient):
-        if part in ("all", "both", role):
+        if part in ("all", "both", role, kind):
             return True
     return False
+
+
+def expand_kick_targets(targets: list[str], agents: dict) -> list[str]:
+    """Kick an exact participant id, or every live instance of that kind."""
+    expanded: list[str] = []
+    for target in targets:
+        matches = [
+            pid
+            for pid, entry in agents.items()
+            if pid == target
+            or (
+                isinstance(entry, dict)
+                and (entry.get("kind") or participant_kind(pid)) == target
+            )
+            or participant_kind(pid) == target
+        ]
+        chosen = matches or [target]
+        for pid in chosen:
+            if pid not in expanded:
+                expanded.append(pid)
+    return expanded
 
 
 def role_color_index(role: str) -> int:
@@ -442,6 +488,7 @@ def record_message(
                     "workspace": None,
                     "joined_at": ts,
                 }
+            entry.setdefault("kind", participant_kind(sender))
             entry.setdefault("color", pick_agent_color(sender, agents))
             entry["last_seen"] = ts
             entry["last_seq"] = seq
@@ -449,17 +496,22 @@ def record_message(
         if status in KICK_STATUSES:
             # Mark targets as kicked immediately (they leave the online roster
             # even if their listener is already gone); the record wakes them.
-            for target in recipient_list(normalized_recipient):
+            # A kind alias such as `fixer` also kicks `fixer-*` instances.
+            for target in expand_kick_targets(
+                recipient_list(normalized_recipient), agents
+            ):
                 tentry = agents.get(target)
                 if not isinstance(tentry, dict):
                     tentry = {
                         "role": target,
+                        "kind": participant_kind(target),
                         "name": target,
                         "status": "kicked",
                         "workspace": None,
                         "joined_at": ts,
                         "last_seq": 0,
                     }
+                tentry.setdefault("kind", participant_kind(target))
                 tentry.setdefault("color", pick_agent_color(target, agents))
                 tentry["status"] = "kicked"
                 tentry["kicked_at"] = ts
@@ -521,21 +573,64 @@ def cmd_init(args: argparse.Namespace) -> int:
 def cmd_join(args: argparse.Namespace) -> int:
     try:
         role = validate_role(args.role, allow_user=False)
+        kind = validate_role(args.kind, allow_user=False) if args.kind else participant_kind(role)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     with BridgeLock():
         state = read_state()
-        seq = int(state.get("seq", 0)) + 1
         ts = now_iso()
         agents = state.setdefault("agents", {})
+        replaced: list[str] = []
+        if kind in REPLACEABLE_KINDS:
+            for other_id, other in list(agents.items()):
+                if other_id == role or not isinstance(other, dict):
+                    continue
+                other_kind = other.get("kind") or participant_kind(other_id)
+                if other_kind != kind:
+                    continue
+                if other.get("status") in ("offline", "kicked"):
+                    continue
+                other["status"] = "kicked"
+                other["kicked_at"] = ts
+                other["kicked_by"] = role
+                other["last_seen"] = ts
+                agents[other_id] = other
+                replaced.append(other_id)
+        name = args.name or (
+            agents.get(role, {}).get("name")
+            if isinstance(agents.get(role), dict)
+            else None
+        ) or role
+        for other_id in replaced:
+            kick_seq = int(state.get("seq", 0)) + 1
+            kick_record = {
+                "seq": kick_seq,
+                "session": state.get("session"),
+                "from": role,
+                "to": other_id,
+                "status": "kick",
+                "module": None,
+                "action": "replace-instance",
+                "reply_to": None,
+                "message": (
+                    f"{name} is joining as {role}; previous {kind} instance "
+                    f"{other_id} was disconnected. Messages are kept."
+                ),
+                "details": {"replaced_by": role, "kind": kind},
+                "timestamp": now_iso(),
+            }
+            state_apply_record(state, kick_record)
+            log_append(kick_record)
+        seq = int(state.get("seq", 0)) + 1
         prev = agents.get(role) if isinstance(agents.get(role), dict) else {}
-        resumed = bool(prev)
+        resumed = bool(prev) and prev.get("status") != "kicked"
         name = args.name or prev.get("name") or role
         workspace = args.workspace or prev.get("workspace")
         role_status = args.status or "listening"
         agents[role] = {
             "role": role,
+            "kind": kind,
             "name": name,
             "status": role_status,
             "workspace": workspace,
@@ -544,6 +639,8 @@ def cmd_join(args: argparse.Namespace) -> int:
             "last_seq": seq,
             "color": prev.get("color") or pick_agent_color(role, agents),
         }
+        agents[role].pop("kicked_at", None)
+        agents[role].pop("kicked_by", None)
         verb = "resumed listening" if resumed else "joined"
         record = {
             "seq": seq,
@@ -555,7 +652,13 @@ def cmd_join(args: argparse.Namespace) -> int:
             "action": None,
             "reply_to": None,
             "message": f"{name} {verb} as {role}.",
-            "details": {"resumed": resumed, "role_status": role_status, "workspace": workspace},
+            "details": {
+                "resumed": resumed,
+                "role_status": role_status,
+                "workspace": workspace,
+                "kind": kind,
+                "replaced": replaced,
+            },
             "timestamp": ts,
         }
         state["agents"] = agents
@@ -695,7 +798,7 @@ def cmd_heartbeat(args: argparse.Namespace) -> int:
             }
         else:
             entry["last_seen"] = ts
-            if args.status:
+            if args.status and entry.get("status") != "kicked":
                 entry["status"] = args.status
             if args.workspace:
                 entry["workspace"] = args.workspace
@@ -817,6 +920,14 @@ def cmd_wait(args: argparse.Namespace) -> int:
                     touch_agent_locked(as_agent, last_seq=seen)
 
         now = time.monotonic()
+        kicked_now = read_state().get("agents", {}).get(as_agent)
+        if isinstance(kicked_now, dict) and kicked_now.get("status") == "kicked":
+            print(
+                f"Agent {as_agent!r} was kicked; stop listening and run "
+                f"`bridge.py leave --as {as_agent}` (or `join` to rejoin).",
+                file=sys.stderr,
+            )
+            return 3
         if now - last_hb >= HEARTBEAT_INTERVAL:
             with BridgeLock():
                 touch_agent_locked(as_agent, status="listening")
@@ -831,6 +942,119 @@ def cmd_wait(args: argparse.Namespace) -> int:
             )
             return 124
         time.sleep(min(interval, max(0.05, deadline - now)))
+
+
+def read_whisper_settings() -> dict:
+    settings = json.loads(json.dumps(DEFAULT_WHISPER_SETTINGS))
+    try:
+        with open(WHISPER_SETTINGS_FILE, encoding="utf-8") as fh:
+            stored = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        stored = {}
+    if isinstance(stored, dict):
+        if isinstance(stored.get("apiKey"), str):
+            settings["apiKey"] = stored["apiKey"]
+        if "pasteIntoChat" in stored:
+            settings["pasteIntoChat"] = bool(stored["pasteIntoChat"])
+        if "copyToClipboard" in stored:
+            settings["copyToClipboard"] = bool(stored["copyToClipboard"])
+        hotkeys = stored.get("hotkeys")
+        if isinstance(hotkeys, dict):
+            if isinstance(hotkeys.get("record"), str) and hotkeys["record"].strip():
+                settings["hotkeys"]["record"] = hotkeys["record"].strip()
+            if isinstance(hotkeys.get("pause"), str) and hotkeys["pause"].strip():
+                settings["hotkeys"]["pause"] = hotkeys["pause"].strip()
+        if isinstance(stored.get("endpoint"), str) and stored["endpoint"].strip():
+            settings["endpoint"] = stored["endpoint"].strip()
+        if isinstance(stored.get("model"), str) and stored["model"].strip():
+            settings["model"] = stored["model"].strip()
+    return settings
+
+
+def public_whisper_settings(settings: dict) -> dict:
+    return {
+        "hasKey": bool(settings.get("apiKey")),
+        "pasteIntoChat": bool(settings.get("pasteIntoChat", True)),
+        "copyToClipboard": bool(settings.get("copyToClipboard", True)),
+        "hotkeys": dict(settings.get("hotkeys") or {}),
+        "endpoint": settings.get("endpoint") or DEFAULT_WHISPER_SETTINGS["endpoint"],
+        "model": settings.get("model") or DEFAULT_WHISPER_SETTINGS["model"],
+    }
+
+
+def write_whisper_settings(update: dict) -> dict:
+    settings = read_whisper_settings()
+    if isinstance(update.get("apiKey"), str) and update["apiKey"].strip():
+        settings["apiKey"] = update["apiKey"].strip()
+    if "pasteIntoChat" in update:
+        settings["pasteIntoChat"] = bool(update["pasteIntoChat"])
+    if "copyToClipboard" in update:
+        settings["copyToClipboard"] = bool(update["copyToClipboard"])
+    hotkeys = update.get("hotkeys")
+    if isinstance(hotkeys, dict):
+        if isinstance(hotkeys.get("record"), str) and hotkeys["record"].strip():
+            settings["hotkeys"]["record"] = hotkeys["record"].strip()
+        if isinstance(hotkeys.get("pause"), str) and hotkeys["pause"].strip():
+            settings["hotkeys"]["pause"] = hotkeys["pause"].strip()
+    tmp = WHISPER_SETTINGS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(settings, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, WHISPER_SETTINGS_FILE)
+    os.chmod(WHISPER_SETTINGS_FILE, 0o600)
+    return settings
+
+
+def transcribe_audio(mime: str, raw: bytes) -> str:
+    settings = read_whisper_settings()
+    api_key = settings.get("apiKey") or ""
+    if not api_key:
+        raise ValueError("OpenAI API key is not set")
+    if not raw:
+        raise ValueError("empty audio")
+    if len(raw) > MAX_AUDIO_BYTES:
+        raise ValueError("audio too large")
+    ext = "webm"
+    lowered = (mime or "").lower()
+    if "wav" in lowered:
+        ext = "wav"
+    elif "mp4" in lowered or "m4a" in lowered:
+        ext = "mp4"
+    elif "mpeg" in lowered or "mp3" in lowered:
+        ext = "mp3"
+    boundary = "----bmadcomms" + secrets.token_hex(8)
+    filename = f"speech.{ext}"
+    parts = []
+    parts.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n"
+        f"{settings.get('model') or 'whisper-1'}\r\n"
+    )
+    parts.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+        f"filename=\"{filename}\"\r\nContent-Type: {mime or 'application/octet-stream'}\r\n\r\n"
+    )
+    body = b"".join(part.encode("utf-8") for part in parts) + raw + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    req = Request(
+        settings.get("endpoint") or DEFAULT_WHISPER_SETTINGS["endpoint"],
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+    )
+    try:
+        with urlopen(req, timeout=60) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except HTTPError as exc:
+        raise ValueError(f"transcription endpoint returned HTTP {exc.code}") from exc
+    except URLError as exc:
+        raise ValueError("transcription endpoint unreachable") from exc
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("empty transcript")
+    return text.strip()
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -921,6 +1145,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
             if parsed.path == "/api/state":
                 self._json(read_state())
                 return
+            if parsed.path == "/api/whisper-settings":
+                self._json(public_whisper_settings(read_whisper_settings()))
+                return
             if parsed.path == "/api/log":
                 qs = parse_qs(parsed.query)
                 try:
@@ -967,6 +1194,32 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     self._json({"error": str(exc)}, code=400)
                     return
                 self._json(meta)
+                return
+            if parsed.path == "/api/whisper-settings":
+                payload, err = self._read_json(20_000)
+                if err:
+                    self._json({"error": err}, code=400)
+                    return
+                try:
+                    settings = write_whisper_settings(payload)
+                except OSError as exc:
+                    self._json({"error": str(exc)}, code=500)
+                    return
+                self._json(public_whisper_settings(settings))
+                return
+            if parsed.path == "/api/transcribe":
+                payload, err = self._read_json(MAX_AUDIO_BYTES * 2)
+                if err:
+                    code = 413 if err == "invalid body size" else 400
+                    self._json({"error": err}, code=code)
+                    return
+                try:
+                    raw = base64.b64decode(payload.get("data") or "", validate=True)
+                    text = transcribe_audio(str(payload.get("mime") or "audio/webm"), raw)
+                except (ValueError, binascii.Error) as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                self._json({"text": text})
                 return
             if parsed.path != "/api/send":
                 self._json({"error": "not found"}, code=404)
@@ -1033,6 +1286,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_join = sub.add_parser("join", help="Register/resume an agent and announce it")
     p_join.add_argument("--as", dest="role", required=True)
+    p_join.add_argument(
+        "--kind",
+        default=None,
+        help="Participant kind when --as is an instance id (e.g. --as fixer-3.2 --kind fixer)",
+    )
     p_join.add_argument("--name", default=None)
     p_join.add_argument("--workspace", default=None)
     p_join.add_argument("--status", default="listening")

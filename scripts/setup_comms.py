@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -166,6 +167,132 @@ def ensure_server(
     )
 
 
+def sanitize_branch(name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", name or "")
+    return cleaned or "detached"
+
+
+def read_bridge_workspace(bridge_dir: str) -> str:
+    protocol = os.path.join(bridge_dir, "PROTOCOL.md")
+    try:
+        with open(protocol, encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("- Workspace:"):
+                    value = line.split(":", 1)[1].strip().strip("`").strip()
+                    return os.path.abspath(value) if value else ""
+    except OSError:
+        pass
+    state_path = os.path.join(bridge_dir, "state.json")
+    try:
+        with open(state_path, encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return ""
+    agents = state.get("agents") if isinstance(state, dict) else None
+    if isinstance(agents, dict):
+        for entry in agents.values():
+            if isinstance(entry, dict) and entry.get("workspace"):
+                return os.path.abspath(str(entry["workspace"]))
+    details = state.get("details") if isinstance(state, dict) else None
+    if isinstance(details, dict) and details.get("workspace"):
+        return os.path.abspath(str(details["workspace"]))
+    return ""
+
+
+def iter_bridge_dirs() -> list[str]:
+    found: list[str] = []
+    try:
+        names = os.listdir("/tmp")
+    except OSError:
+        return found
+    for name in names:
+        if "comms" not in name.lower():
+            continue
+        path = os.path.join("/tmp", name)
+        if os.path.isdir(path) and os.path.exists(os.path.join(path, "state.json")):
+            found.append(path)
+    return found
+
+
+def discover_bridge(
+    workspace: str, branch: str, port: int | None = None
+) -> dict[str, str]:
+    """Find the existing branch/workspace bridge, if any."""
+    workspace = os.path.abspath(workspace)
+    sanitized = sanitize_branch(branch)
+    candidates = iter_bridge_dirs()
+    port_matches: list[str] = []
+    workspace_matches: list[str] = []
+    branch_matches: list[str] = []
+    for bridge_dir in candidates:
+        recorded_port = read_small(os.path.join(bridge_dir, ".server_port"))
+        if port and recorded_port.isdigit() and int(recorded_port) == port:
+            port_matches.append(bridge_dir)
+        recorded_ws = read_bridge_workspace(bridge_dir)
+        if recorded_ws and os.path.realpath(recorded_ws) == os.path.realpath(workspace):
+            workspace_matches.append(bridge_dir)
+        if sanitized and sanitized in os.path.basename(bridge_dir):
+            branch_matches.append(bridge_dir)
+
+    def describe(bridge_dir: str, match: str) -> dict[str, str]:
+        session = ""
+        try:
+            with open(os.path.join(bridge_dir, "state.json"), encoding="utf-8") as fh:
+                session = str(json.load(fh).get("session") or "")
+        except (OSError, json.JSONDecodeError):
+            session = ""
+        return {
+            "bridge_dir": bridge_dir,
+            "session": session or os.path.basename(bridge_dir),
+            "server_port": read_small(os.path.join(bridge_dir, ".server_port")),
+            "match": match,
+            "workspace": read_bridge_workspace(bridge_dir),
+        }
+
+    if port_matches:
+        same_ws = [
+            path
+            for path in port_matches
+            if os.path.realpath(read_bridge_workspace(path) or "")
+            == os.path.realpath(workspace)
+        ]
+        chosen = same_ws or port_matches
+        if len(chosen) == 1:
+            return describe(chosen[0], "port")
+        return {
+            "match": "ambiguous",
+            "candidates": ",".join(chosen),
+            "bridge_dir": "",
+            "session": "",
+            "server_port": str(port or ""),
+            "workspace": workspace,
+        }
+
+    branch_and_ws = [path for path in branch_matches if path in workspace_matches]
+    if len(branch_and_ws) == 1:
+        return describe(branch_and_ws[0], "branch")
+    if len(workspace_matches) == 1:
+        return describe(workspace_matches[0], "workspace")
+    if len(branch_and_ws) > 1 or len(workspace_matches) > 1:
+        pool = branch_and_ws or workspace_matches
+        return {
+            "match": "ambiguous",
+            "candidates": ",".join(pool),
+            "bridge_dir": "",
+            "session": "",
+            "server_port": "",
+            "workspace": workspace,
+        }
+    default_dir = f"/tmp/bmad-comms-{sanitized}"
+    return {
+        "match": "none",
+        "bridge_dir": default_dir,
+        "session": f"bmad-comms-{sanitized}",
+        "server_port": "",
+        "workspace": workspace,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Set up or reuse a bmad-comms bridge")
     parser.add_argument(
@@ -187,7 +314,35 @@ def main() -> int:
         action="store_true",
         help="Do not sync ~/.agents/commands/*.md into ~/.claude/commands",
     )
+    parser.add_argument(
+        "--discover",
+        action="store_true",
+        help="Find the existing bridge for this workspace/branch/port and exit",
+    )
+    parser.add_argument(
+        "--branch",
+        default="",
+        help="Current git branch name (used by --discover)",
+    )
     args = parser.parse_args()
+
+    if args.discover:
+        result = discover_bridge(
+            os.path.abspath(os.path.expanduser(args.workspace)),
+            args.branch,
+            args.port,
+        )
+        for key in (
+            "match",
+            "bridge_dir",
+            "session",
+            "server_port",
+            "workspace",
+            "candidates",
+        ):
+            if key in result:
+                print(f"{key}={result[key]}")
+        return 2 if result.get("match") == "ambiguous" else 0
 
     skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     scripts_dir = os.path.join(skill_dir, "scripts")
@@ -237,10 +392,20 @@ def main() -> int:
     else:
         chosen_port = int(existing_port)
 
+    session = args.session or ""
+    branch = session[len("bmad-comms-") :] if session.startswith("bmad-comms-") else session
+    branch = sanitize_branch(branch) if branch else "chat"
+    chat_title = f"Comms {branch}"
+
     with open(os.path.join(scripts_dir, "comms.html"), encoding="utf-8") as fh:
         html_template = fh.read()
+    html = (
+        html_template.replace("__DEFAULT_PORT__", str(chosen_port))
+        .replace("__CHAT_TITLE__", chat_title)
+        .replace("__BRANCH_NAME__", branch)
+    )
     with open(os.path.join(bridge_dir, "comms.html"), "w", encoding="utf-8") as fh:
-        fh.write(html_template.replace("__DEFAULT_PORT__", str(chosen_port)))
+        fh.write(html)
 
     port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port)
 

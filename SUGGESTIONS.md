@@ -1,6 +1,6 @@
 # bmad-comms — Suggestions & Self-Healing Backlog
 
-This file lives inside the `/bmad-comms` skill directory (`/Users/vfattakhov/.agents/skills/bmad-comms`).
+This file lives inside the `/bmad-comms` skill directory (`/Users/vadimfattakhov/.agents/skills/bmad-comms`).
 It is the self-healing backlog for the command itself: flaws, gaps, confusing behavior, and improvement ideas found by any agent or by the owner while using `/bmad-comms`.
 
 ## How to add a suggestion
@@ -29,9 +29,178 @@ Never delete tickets — keep the history.
 
 ## Open tickets
 
-_None._
+- [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** other
+  - **Problem:** After the `--build` request, the owner started another suggestion and the message cut off: "Then another thing is if the agent has not been ." The rest of that request is missing, so the intended change is unknown.
+  - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
+  - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
+
 
 ## Done tickets
+
+- [x] **BC-036** — To recipient menu clipped after composer became resizable
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 362, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** After the composer panel became drag-resizable, `.composer` uses `overflow: auto`. The To recipient popover still opens upward with `position: absolute` inside the composer, so the menu is clipped and hidden above the input row.
+  - **Suggestion:** Keep the menu above the trigger, but take it out of the composer clip: `position: fixed`, place it from the trigger's viewport rect, and raise z-index. Reposition on drag, resize, and composer scroll.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 362). Asked to fix the live chat and commit/push the repo.
+  - **Resolved:** 2026-12-26 — sys-admin — To popover is `position: fixed` with z-index 80 and viewport placement above the trigger.
+
+- [x] **BC-035** — Drag to resize the participant sidebar and the composer panel
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 300, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** The chat layout is fixed. The owner wants to keep the same overall layout, but drag to widen or narrow the left participants bar, and drag to grow or shrink the composer panel (To, Type, Attach image, and the message box).
+  - **Suggestion:** Add drag handles on the sidebar's right edge and on the composer's top edge. Persist the chosen sizes in localStorage per chat session, the same way sidebar card order is saved. Keep click-to-filter, drag-reorder, and the kick menu working after a resize. Enforce min/max sizes so the message list and composer stay usable. The textarea already has `resize: vertical`; the new handle should resize the whole composer panel, not replace that.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 300). Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Sidebar and composer drag handles persist sizes in localStorage.
+
+- [x] **BC-034** — Technical changelog of bmad-comms title and body changes
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 300, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | other
+  - **Problem:** bmad-comms has no dedicated changelog. The owner wants a technical log of what changed, including titles and bodies, so there is version-control-style history if that does not already exist.
+  - **Suggestion:** Add a `CHANGELOG.md` (or equivalent) in the skill directory. Each entry should record date, ticket id, files touched, and a technical title plus body of the change, not a user-facing summary. Keep it alongside `SUGGESTIONS.md`: suggestions track requested work; the changelog records what actually landed. If git history of the skill files is treated as sufficient, document that instead and still keep a human-readable changelog of chat HTML/bridge behavior.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 300). No `CHANGELOG.md` is present in the skill directory today. Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Added CHANGELOG.md with technical title/body entries.
+
+- [x] **BC-033** — Cycle composer message type with a Cursor-style hotkey
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 300, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Changing message type currently requires the Type dropdown. The owner wants to cycle type from the keyboard while the message box is focused, the way Cursor cycles Agent / Plan / Ask.
+  - **Suggestion:** While the composer textarea is focused, cycle only `message`, `question`, and `instruction`. Leave the other types on the dropdown. Owner-requested Mac binding: **Cmd+>** (Command plus greater-than). Windows/Linux equivalent: **Ctrl+>** (Ctrl+Shift+. on a US keyboard). Cursor's own chat bindings are Shift+Tab to cycle modes and Cmd+. / Ctrl+. to open the mode menu; record the owner's Cmd+> request, and confirm during implementation if they meant Cmd+. instead. Show the current type after each cycle. Do not steal the hotkey when focus is outside the message box.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 300), opening with `hotkey: cmd+>`. Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Cmd+> / Ctrl+> cycles message, question, and instruction while the composer is focused.
+
+- [x] **BC-032** — Find-in-chat box that filters messages
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 281, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** The chat has a participant filter, but no way to search message text. The owner wants a box whose placeholder says `find in the chat` that looks through messages and filters the transcript.
+  - **Suggestion:** Put the search box at the top of the chat pane, above the message list, not in the left participant sidebar and not in the composer. The sidebar is already roster, drag, and kick; the composer is for sending. A header search matches Slack/Discord and keeps typing separate from finding. Filter visible messages by case-insensitive text match across sender, recipient, and body. Combine with the existing participant filter rather than replacing it. Clear the box to show the full transcript again. Empty results should say so.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 281). Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Find-in-chat box at the top of the chat pane filters message text and combines with the participant filter.
+
+- [x] **BC-031** — Agent message text cannot be selected or copied
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 281, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** The owner can copy text from messages they sent, but not from messages received from agents.
+  - **Suggestion:** Make agent message bodies selectable and copyable, the same as user messages. Likely cause: sidebar cards use class `.agent` with `user-select: none`, and received bubbles are `<div class="msg agent">`, so the same rule blocks selection on agent messages. Scope `user-select: none` to `#agents .agent` (or rename the sidebar class) so chat bubbles stay selectable. Keep click-to-filter working on the sidebar cards.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 281). `comms.html` `.agent { user-select: none; }` and `messageHtml` uses `class="msg agent"`. Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Scoped sidebar user-select:none to #agents .agent so received messages are copyable.
+
+- [x] **BC-030** — Jump-to-latest button when the chat is scrolled up
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 279, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** The chat already sticks to the bottom only while the viewer is within about 120px of the newest message. After scrolling up through older messages, getting back to the live end means scrolling by hand. There is no jump control.
+  - **Suggestion:** When the message list is scrolled away from the bottom (about a screen, or roughly 20 messages, matching the owner's example), show a floating button above the composer, typically bottom-right or centered. Clicking it scrolls to the newest message and re-engages auto-follow. Hide it again at the bottom. While the viewer is reading history, do not yank the viewport when new messages arrive; the button can show a new-message count. Keep the control from covering the composer. This is the usual chat pattern used by Slack, Discord ("Jump to Present"), ChatGPT, Teams, and component kits such as MUI X `ChatScrollToBottomAffordance` and Stream `ScrollToBottomButton`.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 279). Current stick-to-bottom check is in `comms.html` `appendEntries` (`nearBottom` threshold 120). Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Jump to latest button appears when scrolled up and can show a new-message count.
+
+- [x] **BC-029** — Voice record and Whisper transcription in the chat composer
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 277, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html | setup_comms.py | bridge chat server
+  - **Problem:** The chat composer can type and attach images, but the owner cannot dictate a message. They want to record voice in the chat page, send it to an OpenAI Whisper `/audio/transcriptions` endpoint, and drop the transcript into the composer.
+  - **Suggestion:** Add a microphone button immediately to the right of **Attach image**. Pressing it starts recording and shows record / pause / stop controls. Escape cancels and discards the recording. Default hotkeys, in the chat page only: Ctrl+R starts recording, Ctrl+P pauses or resumes, Ctrl+R while recording stops and transcribes. Check whether a small settings panel is viable so those hotkeys can be changed, because Ctrl+R and Ctrl+P collide with browser reload and print. Put the OpenAI API key in that settings UI or an equivalent local-only store; never write the key into bridge messages, `log.jsonl`, or screenshots. Prefer a local chat-server proxy for the Whisper call so the key is not kept in page JavaScript. Take recording UX from `whisper_desktop` (record/pause/stop/cancel state machine, same start/stop hotkey, settings for endpoint and key) and browser capture plus a server proxy from `whisper-transcribe`. Insert the transcript into the message box; do not auto-send. Add two settings, both **true by default**: (1) paste the finished transcript into the chat message box; (2) copy the finished transcript to the clipboard. When paste-into-chat is on, a completed transcription must land in the composer. Either setting can be turned off independently.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 277). Adjacent repos: `/Users/vadimfattakhov/Coding/whisper_desktop` (Electron; defaults Control+Alt+R start/stop, Control+Alt+P pause, Escape/cancel) and `/Users/vadimfattakhov/Coding/whisper-transcribe` (browser mic, API key in settings, Netlify function proxy). Paste-into-composer and copy-to-clipboard settings requested by the owner to the orchestrator on 2026-12-26 (bridge seq 283); both default true. Logged only; not implemented.
+
+  - **Resolved:** 2026-12-26 — sys-admin — Mic/record/pause/stop, Escape cancel, local Whisper proxy, settings for key/hotkeys/paste/clipboard.
+
+- [x] **BC-028** — Distinctive default chat icon and a branch-named page title
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 207, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html | setup_comms.py
+  - **Problem:** The chat page uses a plain `bmad-comms` title and the browser's default tab icon, so several branch chats are hard to tell apart.
+  - **Suggestion:** Give `comms.html` a distinctive default favicon/icon, and set the document title to something like `Comms {name-of-branch}` so each branch chat is identifiable in the tab bar. Render or inject the branch name when `setup_comms.py` copies the page, since the static template does not know the branch.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 207): "make some interesting icon as a default for the chat html. and make the title to be equal to something like: \"Comms {name-of-branch}\". Add it to suggestions"
+
+  - **Resolved:** 2026-12-26 — sys-admin — SVG favicon and Comms {branch} title injected by setup_comms.py.
+
+- [x] **BC-027** — Keep BMAD personas, and make the orchestrator the only role that opens and merges pull requests
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 151, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | PROTOCOL.template.md | bmad-comms command
+  - **Problem:** The current bmad-comms roles (orchestrator, fixer/Amelia, tester, sys-admin) sit on top of BMAD personas, but the git duties are not written down. The owner wants the BMAD roles followed, with the orchestrator remaining the coordinator who runs development servers and assigns tasks, and also owns pull requests. Commit/push is less settled: the owner floated both Amelia and the orchestrator committing and pushing, then leaned toward Amelia only committing, the orchestrator committing and pushing, and only the orchestrator opening and merging PRs.
+  - **Suggestion:** Document this on top of the BMAD personas (Mary, John, Sally, Winston, Sofia, Amelia). Orchestrator keeps server orchestration and task assignment, and is the only role that opens or merges pull requests. Preferred git split to confirm with the owner before implementing: Amelia may commit story work when asked; the orchestrator may commit and push; only the orchestrator opens and merges PRs. Tester and sys-admin still do not commit, push, or merge. Keep the existing rule that no agent commits or pushes unless the human asks.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 151).
+  - **Resolved:** 2026-12-25 — sys-admin — Documented BMAD hats on the orchestrator, Amelia as fixer, orchestrator-only PR open/merge, Amelia commit-when-asked, orchestrator commit/push-when-asked, and no commit/push/merge for tester or sys-admin.
+
+- [x] **BC-026** — Drag and drop to reorder participants in the left sidebar
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Participant cards stay in a fixed roster order. The owner wants to drag and reorder them, for example to keep the orchestrator at the top.
+  - **Suggestion:** Make the left-sidebar participant cards drag-and-drop reorderable. Persist the chosen order for that chat (e.g. localStorage keyed by session, or bridge state if every viewer should see the same order). Keep click-to-filter working, and do not let a drag start a filter toggle. Default order can stay as today until the user rearranges.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 146).
+  - **Resolved:** 2026-12-25 — sys-admin — Sidebar cards are draggable; order is saved in localStorage per chat session; drag does not toggle the participant filter.
+
+- [x] **BC-025** — Right-click a participant card to kick them out, including agents that are online
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** comms.html | bridge.py | PROTOCOL.template.md
+  - **Problem:** Kick exists as a bridge status, but the chat page has no participant context menu. The owner wants to right-click a participant card and choose kick out, for both offline and online agents. Kicking should break that agent's bridge connection. Their messages should stay.
+  - **Suggestion:** Add a right-click context menu on each sidebar participant card with **Kick out**. The user (and keep orchestrator/sys-admin CLI kick) can kick an online or offline/stale agent. Kick marks that participant kicked/offline, stops their `wait`, and requires a new join to return. Do not delete their past messages from `log.jsonl` or the chat history. Confirm before kicking an online agent if that is safer.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 146).
+  - **Resolved:** 2026-12-25 — sys-admin — Right-click a sidebar card opens **Kick out**; online agents get a confirm prompt; kick uses the existing user `/api/send` path and keeps messages.
+
+- [x] **BC-024** — A second Amelia for another story is a separate agent with its own id and color
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** bridge.py | comms.html | PROTOCOL.template.md | SKILL.md
+  - **Problem:** The roster is keyed by role, so a new Amelia for a different story resumes the same `fixer` participant. The owner wants that second Amelia to be another agent with its own id and maybe its own color. The older Amelia should then appear offline.
+  - **Suggestion:** Allow more than one participant of the same kind when the story or instance differs, e.g. `fixer` vs `fixer-3.2` or a stable participant id plus display name `Amelia (story 3.2)`. Give each instance its own color, cursor, and presence. When the new story agent joins, mark the previous Amelia offline rather than treating it as a resume of the same card. Keep messages from both. This pairs with BC-021 story names in parentheses.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 146).
+  - **Resolved:** 2026-12-25 — sys-admin — `join --as fixer-3.2 --kind fixer` creates a separate participant with its own color; joining a new fixer/tester instance kicks the previous live instance and keeps messages. Smoke-tested.
+
+- [x] **BC-022** — `/bmad-comms --build` implements every open suggestion
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | bmad-comms command | SUGGESTIONS.md
+  - **Problem:** Open suggestions sit in `SUGGESTIONS.md` until someone later invokes `/bmad-comms` and chooses to implement them one by one. The owner wants a build flag that starts implementing all of the open tickets.
+  - **Suggestion:** Add a `--build` flag (and matching command docs). When `/bmad-comms --build` is invoked, the joining agent reads **Open tickets** and implements every unfinished suggestion, updating both the skill source and the live bridge copies, then marks each ticket done. Without `--build`, keep the current behavior: list open tickets and wait for the owner before implementing. If `--build` is used with a role, still join that role after or as part of the build, and do not skip tickets that are incomplete or need a decision — ask instead.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 146).
+  - **Resolved:** 2026-12-25 — sys-admin — SKILL.md and the `/bmad-comms` command document `--build`; incomplete tickets are asked about instead of guessed.
+
+- [x] **BC-021** — Show the orchestrator's current BMAD persona and each agent's story in the chat display name
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 141, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | PROTOCOL.template.md | comms.html | bridge.py | bmad-comms command
+  - **Problem:** The orchestrator display name is just "Orchestrator", so the chat does not show whether that agent is currently Mary (business analyst), John (product manager), Sally (UX designer), Winston (architect), or Sofia (product owner). Amelia/fixer also joins as a generic name, so it is unclear which story that agent is working on. The owner wants one orchestrator that switches BMAD hats, with Amelia kept as a separate role, and wants those identities visible in the chat.
+  - **Suggestion:** Keep role `orchestrator`, but let the display name change when the hat changes, with the BMAD persona in parentheses, e.g. `Orchestrator (Sally, UX designer)`, `Orchestrator (John, product manager)`, `Orchestrator (Mary, business analyst)`. Support updating the name on rejoin/`--name` without creating a new role. When an agent is told to log in as Amelia for a story, set the display name to include that story in parentheses, e.g. `Amelia (story 3.2 …)`, so the sidebar and message chips show which story the agent is for. Document the join flags, e.g. `/bmad-comms orchestrator --name "Orchestrator (Sally, UX designer)"` and `/bmad-comms fixer --name "Amelia (story …)"`. Show the updated name on the sidebar card, sender chip, and join notice.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 141).
+  - **Resolved:** 2026-12-25 — sys-admin — Documented `--name` hats/stories; rejoin already updates the display name on the sidebar, sender chip, and join notice.
+
+- [x] **BC-020** — Bare `/bmad-comms` must join the existing chat for this branch instead of starting a new one
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 132, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | setup_comms.py | bmad-comms command
+  - **Problem:** When `/bmad-comms` is invoked with no port or bridge dir, the agent often creates its own new chat/protocol instead of finding the existing conversation for the current branch. Specifying a port makes the target obvious; omitting it does not, and agents still start a fresh chat.
+  - **Suggestion:** Make discovery mandatory and hard to skip: before creating anything, search `/tmp` for bridges whose name contains the sanitized current branch, verify `state.json`/`PROTOCOL.md` workspace matches this worktree, and join that chat. If a port is given, attach to the bridge already listening on that port when it belongs to this branch/workspace. Only create `/tmp/bmad-comms-<sanitized-branch>` when no matching chat exists. If the current git branch changed after the chat was created (e.g. session still named for the previous branch), still reuse the existing workspace conversation rather than opening a second chat. Document this as a required first step and consider a `setup_comms.py` discovery helper that prints the matching bridge dir/port.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 132). This session is still on `/tmp/bmad-comms-261224-course-subscription` port 8765 while git branch is now `261225-coupon-checkout`.
+  - **Resolved:** 2026-12-25 — sys-admin — Added `setup_comms.py --discover`; SKILL and command require discovery first. Workspace match reuses this chat even after the git branch changed.
+
+- [x] **BC-019** — Tester must drive UI tests in a Chrome tab via MCP (Cursor) or Claude's usual Chrome tab, never the Cursor IDE browser
+  - **Date:** 2026-12-25
+  - **Source:** user (bridge seq 130, branch 261225-coupons / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | PROTOCOL.template.md | TESTER_PROMPT.template.md | bmad-comms command
+  - **Problem:** Tester agents can still open the app under test in the Cursor IDE browser. The owner wants tester UI checks in a real Chrome tab: a Cursor IDE tester must use Chrome MCP, and a Claude tester must use Chrome the same way this workflow already does. The Cursor IDE browser is not the test browser.
+  - **Suggestion:** Document in SKILL.md (tester role), PROTOCOL.template.md, TESTER_PROMPT.template.md, and the `/bmad-comms` command: when the tester is a Cursor IDE agent, test with Chrome MCP in a Chrome tab and do not use the Cursor IDE browser for the app; when the tester is Claude, use a Chrome tab as this workflow already does. Keep the existing persistent `comms.html` chat-tab rules. Orchestrator tester instructions should repeat this browser rule.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 130).
+  - **Resolved:** 2026-12-25 — sys-admin — Documented Chrome MCP / Chrome-tab testing in SKILL, command, PROTOCOL, and TESTER_PROMPT; orchestrator tester instructions must repeat the rule.
+
 
 - [x] **BC-014** — Image attach: drag-and-drop images into chat + larger preview card (~2x smaller) after attaching
   - **Date:** 2026-12-23
