@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-054
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-054
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Spawned agents open as tabs in one iTerm window per chat
+- **Body:** With iTerm, `bridge.py spawn` and `swap` add a named tab to this chat's iTerm window, saved in `<BRIDGE_DIR>/.iterm_window`, and open a new window only when that one is gone. New `--iterm-window chat|new` option. `--terminal` now defaults to `iterm` when iTerm is installed.
+
 ## 2026-12-27 — BC-050, BC-051, BC-052, BC-053
 
 - **Date:** 2026-12-27

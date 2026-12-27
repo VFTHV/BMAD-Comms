@@ -55,6 +55,15 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Done tickets
 
+- [x] **BC-054** — Spawn agents as tabs in one iTerm window per chat, not a new window each time
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 691, bridge session 261224-course-subscription)
+  - **Area:** bridge.py | SKILL.md | PROTOCOL.template.md | commands/bmad-comms.md
+  - **Problem:** `bridge.py spawn` opens a new iTerm window for every agent. With several projects running, windows pile up everywhere.
+  - **Suggestion:** Open each new agent as a tab in one iTerm window, so each chat's agents stay together.
+  - **Evidence / context:** User instruction to orchestrator and sys-admin on 2026-12-27 (bridge seq 691), right after the first real spawn (seq 677) opened Amelia (story 7.3) in a new iTerm window.
+  - **Resolved:** 2026-12-27 — sys-admin — With iTerm, `spawn` and `swap` now add a tab to this chat's iTerm window. The window id is saved in `<BRIDGE_DIR>/.iterm_window`; if that window is gone, the next spawn opens a new one and remembers it. Each tab is named after the agent. `--iterm-window new` forces a separate window. iTerm is now the default terminal when `/Applications/iTerm.app` exists. Tested by running the generated AppleScript twice with a harmless command: one window, two tabs.
+
 - [x] **BC-053** — Remember the sidebar width and composer height across reloads
   - **Date:** 2026-12-27
   - **Source:** user (bridge seq 664, bridge session 261224-course-subscription)
