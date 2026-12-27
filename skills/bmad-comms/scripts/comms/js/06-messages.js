@@ -158,15 +158,17 @@ const messageHtml = (entry) => {
       ${isUser && entry.via === "terminal" ? `<span class="via-terminal" title="Sent with --from user --owner from a command line, not typed on this page">via terminal</span>` : ""}
       <span class="to">→ ${toHtml}</span>
       <span class="badge status-${esc(entry.status)}">${esc(entry.status || "message")}</span>
-      <span class="time">#${esc(entry.seq)} · ${messageTimeHtml(entry.timestamp)}</span>
-      <span class="receipt sent" title="Sent">✓</span>
     </div>
     ${messageBodyHtml(entry.message)}
     ${attachmentsHtml(entry)}
     ${detailsStr}
-    <div class="msg-actions">
-      <button type="button" class="msg-action" data-act="copy" aria-label="Copy message" title="Copy">${ICON_COPY}</button>
-      <button type="button" class="msg-action" data-act="speak" aria-label="Read message aloud" title="Read aloud">${ICON_SPEAK}</button>
+    <div class="msg-foot">
+      <div class="msg-actions">
+        <button type="button" class="msg-action" data-act="copy" aria-label="Copy message" title="Copy">${ICON_COPY}</button>
+        <button type="button" class="msg-action" data-act="speak" aria-label="Read message aloud" title="Read aloud">${ICON_SPEAK}</button>
+      </div>
+      <span class="time">#${esc(entry.seq)} · ${messageTimeHtml(entry.timestamp)}</span>
+      <span class="receipt sent" title="Sent">✓</span>
     </div>
   </div>`;
 };
