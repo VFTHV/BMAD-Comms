@@ -537,7 +537,9 @@ def record_message(
         log_append(record)
         # The sender has already processed its own message.
         write_last_seq(sender, seq)
-        return record
+    if status in KICK_STATUSES:
+        close_agent_tabs(recipient_list(normalized_recipient))
+    return record
 
 
 def clear_participant(sender: str, participant: str) -> dict:
@@ -618,7 +620,8 @@ def clear_participant(sender: str, participant: str) -> dict:
         atomic_write_json(STATE_FILE, state)
         if sender not in ("user", "system"):
             write_last_seq(sender, seq)
-        return record
+    close_agent_tabs([pid])
+    return record
 
 
 def cmd_clear(args: argparse.Namespace) -> int:
@@ -727,6 +730,7 @@ def cmd_join(args: argparse.Namespace) -> int:
             }
             state_apply_record(state, kick_record)
             log_append(kick_record)
+        close_agent_tabs(replaced)
         seq = int(state.get("seq", 0)) + 1
         prev = agents.get(role) if isinstance(agents.get(role), dict) else {}
         resumed = bool(prev) and prev.get("status") != "kicked"
@@ -954,6 +958,8 @@ TERMINAL_APPS = ("terminal", "iterm")
 ITERM_WINDOW_MODES = ("chat", "new")
 # BC-054: the iTerm window that holds this chat's agents, one tab per agent.
 ITERM_WINDOW_FILE = os.path.join(BASE_DIR, ".iterm_window")
+# BC-055: participant id -> iTerm session unique id, for agents started by spawn.
+ITERM_SESSIONS_FILE = os.path.join(BASE_DIR, ".iterm_sessions.json")
 
 
 def default_terminal() -> str:
@@ -1014,7 +1020,8 @@ def build_spawn(
     if permission_mode:
         parts += ["--permission-mode", permission_mode]
     parts.append(prompt)
-    shell = f"cd {shlex.quote(workspace)} && " + " ".join(shlex.quote(p) for p in parts)
+    # `exec` so the tab or window closes when the Claude session ends (BC-055).
+    shell = f"cd {shlex.quote(workspace)} && exec " + " ".join(shlex.quote(p) for p in parts)
     window_id = 0
     if terminal == "iterm":
         # BC-054: open a tab in this chat's iTerm window; make that window if
@@ -1042,7 +1049,7 @@ def build_spawn(
             f"    try\n      set name to {_applescript_string(name)}\n    end try\n"
             f"    write text {_applescript_string(shell)}\n"
             "  end tell\n"
-            "  return id of targetWindow\n"
+            '  return (id of targetWindow as text) & " " & (unique id of newSession)\n'
             "end tell"
         )
     else:
@@ -1065,11 +1072,73 @@ def run_spawn(plan: dict) -> None:
     )
     if result.returncode != 0:
         raise ValueError(f"osascript failed: {(result.stderr or result.stdout).strip()}")
-    if plan.get("terminal") == "iterm" and plan.get("iterm_window") == "chat":
-        out = (result.stdout or "").strip()
-        if out.isdigit():
-            with open(ITERM_WINDOW_FILE, "w", encoding="utf-8") as fh:
-                fh.write(out + "\n")
+    if plan.get("terminal") != "iterm":
+        return
+    window_id, _, session_id = (result.stdout or "").strip().partition(" ")
+    if plan.get("iterm_window") == "chat" and window_id.isdigit():
+        with open(ITERM_WINDOW_FILE, "w", encoding="utf-8") as fh:
+            fh.write(window_id + "\n")
+    if session_id:
+        sessions = read_iterm_sessions()
+        sessions[plan["participant"]] = session_id
+        _write_iterm_sessions(sessions)
+
+
+def read_iterm_sessions() -> dict:
+    try:
+        with open(ITERM_SESSIONS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def _write_iterm_sessions(sessions: dict) -> None:
+    tmp = f"{ITERM_SESSIONS_FILE}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(sessions, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, ITERM_SESSIONS_FILE)
+
+
+def close_agent_tabs(participants, delay: int = 15) -> list[str]:
+    """Close the iTerm tabs of spawned agents that were kicked or cleared (BC-055).
+
+    Types `/exit` into the agent's Claude session after `delay` seconds, so
+    the agent can first run `leave`; because the tab runs `exec claude`, the
+    tab closes when Claude quits. If the agent is mid-turn, Claude queues the
+    command until the turn ends. Runs in the background and never raises.
+    Only agents started by `spawn` (recorded in .iterm_sessions.json) are
+    affected.
+    """
+    try:
+        sessions = read_iterm_sessions()
+        targets = [(p, sessions[p]) for p in participants if p in sessions]
+        if not targets:
+            return []
+        for pid, _ in targets:
+            sessions.pop(pid, None)
+        _write_iterm_sessions(sessions)
+        lines = ['tell application "iTerm"', f"  delay {int(delay)}"]
+        for _, sid in targets:
+            lines += [
+                "  repeat with w in windows",
+                "    repeat with t in tabs of w",
+                "      repeat with s in sessions of t",
+                f"        if unique id of s is {_applescript_string(sid)} then tell s to write text \"/exit\"",
+                "      end repeat",
+                "    end repeat",
+                "  end repeat",
+            ]
+        lines.append("end tell")
+        subprocess.Popen(
+            ["osascript", "-e", "\n".join(lines)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return [p for p, _ in targets]
+    except (OSError, ValueError):
+        return []
 
 
 def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover: str | None) -> dict:

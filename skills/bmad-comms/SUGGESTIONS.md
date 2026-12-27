@@ -55,6 +55,15 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Done tickets
 
+- [x] **BC-055** — Close a spawned agent's iTerm tab when it is kicked or cleared
+  - **Date:** 2026-12-27
+  - **Source:** orchestrator (bridge seq 697, bridge session 261224-course-subscription), after the owner's iTerm tab test (seq 691)
+  - **Area:** bridge.py | SKILL.md | PROTOCOL.template.md
+  - **Problem:** A kicked agent leaves the chat, but its Claude session and iTerm tab stay open, so tabs pile up.
+  - **Suggestion:** Have kicked agents close their tab.
+  - **Evidence / context:** The Tab test agent (seq 694–696) left after its kick, but its tab stayed open.
+  - **Resolved:** 2026-12-27 — sys-admin — `spawn` now runs `exec claude` and saves each agent's iTerm session id in `<BRIDGE_DIR>/.iterm_sessions.json`. A kick (CLI or UI), a clear, or a same-kind replacement on join types `/exit` into that session after 15 seconds, so Claude quits and the tab closes. Only agents started by `spawn` are affected. Tested in real iTerm with a fake claude: two tabs, kick closed one, clear closed the other and the window; replacement on join sends `/exit` to the old session.
+
 - [x] **BC-054** — Spawn agents as tabs in one iTerm window per chat, not a new window each time
   - **Date:** 2026-12-27
   - **Source:** user (bridge seq 691, bridge session 261224-course-subscription)

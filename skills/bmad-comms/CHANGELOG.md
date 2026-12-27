@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-055
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-055
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Kicked or cleared spawned agents close their iTerm tab
+- **Body:** Spawned tabs run `exec claude`, and their iTerm session ids are saved in `.iterm_sessions.json`. Kick, clear, and same-kind replacement on join type `/exit` into that session after 15 seconds, in the background, so the tab closes after the agent leaves.
+
 ## 2026-12-27 — BC-054
 
 - **Date:** 2026-12-27
