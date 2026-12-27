@@ -94,7 +94,9 @@ section.chat {
 }
 .msg-head .to { color: var(--muted); }
 .msg-head .to .to-role { color: var(--agent-color, var(--muted)); font-weight: 600; }
-.msg-head .time { color: var(--muted); margin-left: auto; font-family: var(--mono); font-size: 11px; }
+/* BC-068: actions bottom left; number, time and check marks bottom right */
+.msg-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.msg-foot .time { color: var(--muted); margin-left: auto; padding-left: 8px; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
 .receipt {
   font-family: var(--mono);
   font-size: 11px;
@@ -189,7 +191,7 @@ button.msg-more {
 }
 
 /* BC-066: Copy / Read aloud row under each message */
-.msg-actions { display: flex; gap: 2px; margin-top: 6px; margin-left: -6px; }
+.msg-actions { display: flex; gap: 2px; margin-left: -6px; }
 button.msg-action {
   display: inline-grid;
   place-items: center;

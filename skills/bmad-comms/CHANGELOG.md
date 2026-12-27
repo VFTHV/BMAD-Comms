@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-068
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-068
+- **Files:** `skills/bmad-comms/scripts/comms/js/06-messages.js`, `css/messages.css`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Message number, time and check marks at the bottom right
+- **Body:** The message number, time and check marks moved from the top line to the bottom right of each card, opposite the Copy and Read aloud icons.
+
 ## 2026-12-27 — BC-067
 
 - **Date:** 2026-12-27
