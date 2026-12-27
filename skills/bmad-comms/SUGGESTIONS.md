@@ -45,6 +45,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Open tickets
 
+- [ ] **BC-068** — Move the message number, time and check marks to the bottom right
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 854, bridge session 261224-course-subscription), with a screenshot of a WhatsApp message
+  - **Area:** comms.html (`js/06-messages.js`, `css/messages.css`)
+  - **Problem:** The top line of a message card sometimes wraps, which looks untidy.
+  - **Suggestion:** Put the message number, the time and the check marks at the bottom right of the card, like WhatsApp, on the same row as the Copy and Read aloud icons at the bottom left.
+  - **Evidence / context:** Owner's request at seq 854.
+
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
   - **Date:** 2026-12-25
   - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
