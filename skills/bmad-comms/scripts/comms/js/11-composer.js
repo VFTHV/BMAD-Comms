@@ -26,6 +26,7 @@ composer.addEventListener("submit", async (ev) => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     input.value = "";
+    if (window.saveComposerState) window.saveComposerState();
     pendingAttachments.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     pendingAttachments.length = 0;
     renderPendingAttachments();
@@ -58,6 +59,7 @@ input.addEventListener("keydown", (ev) => {
   const current = statusSelect.value;
   const index = CYCLE_TYPES.indexOf(current);
   statusSelect.value = CYCLE_TYPES[(index + 1) % CYCLE_TYPES.length];
+  if (window.saveComposerState) window.saveComposerState();
 });
 
 findInput.addEventListener("input", () => applyFilter());

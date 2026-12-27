@@ -1,3 +1,6 @@
+// BC-065: recipients saved before a reload, applied once the options load.
+let restoredTo = null;
+
 const selectedToValues = () =>
   Array.from(toSelect.selectedOptions).map((option) => option.value);
 
@@ -37,6 +40,7 @@ const setToSelection = (values, { syncUi = true } = {}) => {
     });
     lastToSelection = ["all"];
   }
+  if (window.saveComposerState) window.saveComposerState();
   if (syncUi) {
     renderToPopover();
     placeToPopover();
@@ -49,7 +53,8 @@ const setToSelection = (values, { syncUi = true } = {}) => {
 };
 
 const applyToOptions = (html, roles) => {
-  const current = selectedToValues();
+  const current = restoredTo && restoredTo.length ? restoredTo : selectedToValues();
+  restoredTo = null;
   toSelect.innerHTML = html;
   const valid = current.filter((value) => value === "all" || roles.includes(value));
   setToSelection(valid.length ? valid : ["all"], { syncUi: false });

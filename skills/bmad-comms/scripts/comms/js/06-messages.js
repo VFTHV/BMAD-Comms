@@ -1,3 +1,90 @@
+// BC-066: Copy and Read aloud under each message (message text only, not
+// details). Read aloud uses the device's own voice (speechSynthesis), which
+// works on the Mac and on the iPhone, over http too.
+const svgIcon = (body) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const ICON_COPY = svgIcon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>');
+const ICON_CHECK = svgIcon('<path d="M5 12.5 10 17 19 7"/>');
+const ICON_SPEAK = svgIcon('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>');
+const ICON_STOP = svgIcon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>');
+
+const messageText = (msgEl) => {
+  const body = msgEl.querySelector(".msg-body");
+  if (!body) return "";
+  const full = body.querySelector(".msg-full");
+  return (full || body).textContent.trim();
+};
+
+const copyText = async (text) => {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  // http pages (the phone over plain Tailscale) have no clipboard API.
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;top:-1000px;opacity:0";
+  document.body.appendChild(area);
+  area.select();
+  area.setSelectionRange(0, text.length);
+  const ok = document.execCommand("copy");
+  area.remove();
+  if (!ok) throw new Error("copy blocked");
+};
+
+let speakingButton = null;
+const resetSpeakButton = () => {
+  if (!speakingButton) return;
+  speakingButton.innerHTML = ICON_SPEAK;
+  speakingButton.classList.remove("active");
+  speakingButton.setAttribute("aria-label", "Read message aloud");
+  speakingButton.title = "Read aloud";
+  speakingButton = null;
+};
+
+messagesEl.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest(".msg-action");
+  if (!btn) return;
+  const msgEl = btn.closest(".msg");
+  const text = msgEl ? messageText(msgEl) : "";
+  if (!text) return;
+  if (btn.dataset.act === "copy") {
+    try {
+      await copyText(text);
+      btn.innerHTML = ICON_CHECK;
+      btn.classList.add("done");
+      btn.title = "Copied";
+    } catch {
+      btn.title = "Copy failed";
+    }
+    setTimeout(() => {
+      btn.innerHTML = ICON_COPY;
+      btn.classList.remove("done");
+      btn.title = "Copy";
+    }, 1500);
+    return;
+  }
+  if (!("speechSynthesis" in window)) {
+    btn.title = "This browser cannot read aloud";
+    return;
+  }
+  const wasThis = speakingButton === btn;
+  window.speechSynthesis.cancel();
+  resetSpeakButton();
+  if (wasThis) return;  // second tap stops it
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.onend = utterance.onerror = () => {
+    if (speakingButton === btn) resetSpeakButton();
+  };
+  speakingButton = btn;
+  btn.innerHTML = ICON_STOP;
+  btn.classList.add("active");
+  btn.setAttribute("aria-label", "Stop reading");
+  btn.title = "Stop";
+  window.speechSynthesis.speak(utterance);
+});
+
 // BC-058: long messages show their first MESSAGE_PREVIEW_CHARS characters
 // (cut at a word break) with Show more / Show less. Find still searches the
 // full text, which stays in the page.
@@ -68,6 +155,7 @@ const messageHtml = (entry) => {
   return `<div class="msg ${isUser ? "user" : "agent"}" ${attrs}>
     <div class="msg-head">
       <span class="sender chip" style="--agent-color:${senderColor}">${isUser ? "You" : esc(from)}</span>
+      ${isUser && entry.via === "terminal" ? `<span class="via-terminal" title="Sent with --from user --owner from a command line, not typed on this page">via terminal</span>` : ""}
       <span class="to">→ ${toHtml}</span>
       <span class="badge status-${esc(entry.status)}">${esc(entry.status || "message")}</span>
       <span class="time">#${esc(entry.seq)} · ${esc(fmtTime(entry.timestamp))}</span>
@@ -76,6 +164,10 @@ const messageHtml = (entry) => {
     ${messageBodyHtml(entry.message)}
     ${attachmentsHtml(entry)}
     ${detailsStr}
+    <div class="msg-actions">
+      <button type="button" class="msg-action" data-act="copy" aria-label="Copy message" title="Copy">${ICON_COPY}</button>
+      <button type="button" class="msg-action" data-act="speak" aria-label="Read message aloud" title="Read aloud">${ICON_SPEAK}</button>
+    </div>
   </div>`;
 };
 

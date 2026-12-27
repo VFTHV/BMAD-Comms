@@ -209,7 +209,7 @@ Default boundaries: swap Amelia (fixer) between stories, or mid-story when she r
 
 **How to swap another agent:**
 1. Ask the agent for a handover: `send --to <old-id> --status instruction --action handover --message "Write your handover to artifacts/<old-id>/<task>/HANDOVER.md: state, files, branch, what is left, open questions. Then send session_done."` Wait for its `session_done`.
-2. Run `bridge.py swap <old-id> --new-id <new-id> --name "<Name (task)>" --handover artifacts/<old-id>/<task>/HANDOVER.md --clean --workspace <worktree>`. This clears the old participant (kicking it first if it is still online), deletes `artifacts/<old-id>/` after copying the handover to `artifacts/<new-id>/HANDOVER.md`, and spawns the new agent with the handover path in its first prompt. Add `--keep-messages` to kick without clearing, `--terminal terminal` for Terminal instead of iTerm, `--iterm-window new` for a separate iTerm window, `--permission-mode <mode>` to start the new session in that mode, and `--dry-run` to print the plan.
+2. Run `bridge.py swap <old-id> --new-id <new-id> --name "<Name (task)>" --handover artifacts/<old-id>/<task>/HANDOVER.md --clean --workspace <worktree>`. This copies the handover to `artifacts/<new-id>/HANDOVER.md` and spawns the new agent with the handover path in its first prompt. Only when that spawn works does it clear the old participant (kicking it first if it is still online), close the old agent's tab, and delete `artifacts/<old-id>/`. If the spawn fails, the old agent stays and nothing is removed. Add `--keep-messages` to kick without clearing, `--terminal terminal` for Terminal instead of iTerm, `--iterm-window new` for a separate iTerm window, `--permission-mode <mode>` to start the new session in that mode, and `--dry-run` to print the plan.
 3. When the new agent joins, send it its next `instruction` as usual.
 
 **Swapping the orchestrator itself:** write your own handover (including the swap-heads setting, open PRs, who is doing what, and the owner's pending decisions) to `artifacts/orchestrator/HANDOVER.md`, run `bridge.py swap orchestrator --from orchestrator --handover artifacts/orchestrator/HANDOVER.md --workspace <worktree>`, then immediately run `bridge.py leave --as orchestrator` and stop listening. The successor joins as `orchestrator`.
@@ -242,16 +242,21 @@ Use a new participant id per task (`fixer-7.3`) so the sidebar shows which Ameli
 - the participants sidebar width and the composer height are remembered in this browser for this host and port, and restored on reload;
 - on a phone (760px wide or less), the header shows a hamburger (with a count of online agents) that slides the participants in as a drawer, and a search button that opens the find box. Long-press a participant for **Kick out** / **Clear**. The message box is one row: attach, record, settings, a text box that grows with its text (16px, so iOS does not zoom), and a round send button. On a phone, Return adds a new line and only the send button sends. The page is pinned to the screen (only the message list scrolls) and every field uses 16px so iOS never zooms in;
 - messages longer than about 500 characters show a preview cut at a word break, with **Show more** / **Show less** (both layouts). Find still searches the full text;
+- under each message, **Copy** copies the message text (not its details) and **Read aloud** reads it with the device's own voice (Mac or iPhone); tap it again to stop;
+- the composer remembers To, Type and the unsent text across reloads (text saved 0.4 s after typing stops, cleared on send), per chat in this browser;
+- a "You · via terminal" badge marks a `--from user --owner` message sent from a command line rather than typed on the page;
 - drag a file from the Cursor IDE explorer into the chat to append its local path as plain text (path reference only; no upload/copy); non-image files dropped alongside images still append their paths;
 - see message links rendered as clickable blue underlined links (http/https and `[text](url)` markdown);
 - see sent/delivered/seen receipts: grey single `✓` = sent, muted single `✓` = delivered/listening, blue double `✓✓` = seen/processed (hover for per-role details; driven by each recipient's `last_seq`).
 
-User messages are written through the same `bridge.py` lock/seq path, so every listener sees them in order. The user may also send from the terminal:
+User messages are written through the same `bridge.py` lock/seq path, so every listener sees them in order. The owner may also send from a terminal; `--from user` on the command line needs `--owner`, and the page marks such messages "via terminal":
 
 ```bash
-python3 "{{BRIDGE_DIR}}/bridge.py" send \
+python3 "{{BRIDGE_DIR}}/bridge.py" send --owner \
   --from user --to all --status message --message "Your message"
 ```
+
+**Agents never send as `user`** (BC-062), not even to kick or spawn: they use their own id, which `kick` and `spawn` accept from any agent in the chat. Only messages typed on the chat page are marked as coming from the page; a "You · via terminal" message came from a command line.
 
 ## Rules
 

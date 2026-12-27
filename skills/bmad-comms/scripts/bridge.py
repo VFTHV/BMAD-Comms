@@ -476,6 +476,7 @@ def record_message(
     reply_to: int | None = None,
     session: str | None = None,
     attachments: list | None = None,
+    via: str | None = None,
 ) -> dict:
     validate_role(sender, allow_user=True)
     normalized_recipient = validate_recipient(recipient)
@@ -516,6 +517,10 @@ def record_message(
         }
         if clean_attachments:
             record["attachments"] = clean_attachments
+        if sender == "user":
+            # BC-062: "page" = typed on the chat page; "terminal" = --from user
+            # with --owner on the command line. The page marks the latter.
+            record["via"] = via or "terminal"
         if sender not in ("system", "user"):
             entry = agents.get(sender)
             if not isinstance(entry, dict):
@@ -1242,6 +1247,14 @@ def close_agent_tabs(participants, delay: int = 15) -> list[str]:
         for pid in targets:
             sessions.pop(pid, None)
         _write_iterm_sessions(sessions)
+        return close_tabs_for(targets, delay)
+    except (OSError, ValueError):
+        return []
+
+
+def close_tabs_for(targets: dict, delay: int = 15) -> list[str]:
+    """Start the detached close-tabs worker for {participant: {session, cli}}."""
+    try:
         subprocess.Popen(
             [sys.executable, os.path.abspath(__file__), "close-tabs",
              "--delay", str(int(delay)), "--targets", json.dumps(targets)],
@@ -1329,6 +1342,14 @@ def cmd_close_tabs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _take_iterm_session(participant: str) -> dict | None:
+    sessions = read_iterm_sessions()
+    entry = sessions.pop(participant, None)
+    if entry:
+        _write_iterm_sessions(sessions)
+    return entry
+
+
 def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover: str | None) -> dict:
     workspace = os.path.abspath(os.path.expanduser(args.workspace or os.getcwd()))
     return build_spawn(
@@ -1405,35 +1426,50 @@ def cmd_swap(args: argparse.Namespace) -> int:
             os.path.join(base, "artifacts", new_id, "HANDOVER.md") if handover_text is not None else None
         )
         steps = []
-        if not self_swap:
-            steps.append("kick" if args.keep_messages else "clear")
-            if args.clean:
-                steps.append(f"clean artifacts/{old}")
         if new_handover:
             steps.append(f"write {os.path.relpath(new_handover, base)}")
         steps.append(f"spawn {new_id}")
+        if not self_swap:
+            steps.append(("kick " if args.keep_messages else "clear ") + old + " (only if the spawn worked)")
+            if args.clean:
+                steps.append(f"clean artifacts/{old}")
         if self_swap:
             steps.append(f"then run: bridge.py leave --as {old}")
         plan = _spawn_args(args, new_id, kind, new_handover)
         if args.dry_run:
             print(json.dumps({"dry_run": True, "steps": steps, **plan}, indent=2))
             return 0
+        # BC-061: start the new agent first. If that fails, the old agent
+        # stays in the chat and nothing is kicked, cleared or deleted.
+        old_tab = None if self_swap else _take_iterm_session(old)
+        if new_handover:
+            os.makedirs(os.path.dirname(new_handover), exist_ok=True)
+            with open(new_handover, "w", encoding="utf-8") as fh:
+                fh.write(handover_text)
+        try:
+            run_spawn(plan)
+        except (ValueError, subprocess.SubprocessError):
+            if old_tab:
+                remember_iterm_session(old, old_tab["session"], old_tab["cli"])
+            raise
         if not self_swap:
+            # With the same id, the new tab is now recorded under `old`; keep
+            # it out of the kick so only the old agent's tab is closed.
+            new_tab = _take_iterm_session(old) if new_id == old else None
             if args.keep_messages:
                 record_message(args.sender, old, "kick",
                                f"Swapping heads: {new_id} takes over from {old}. Stop listening.",
                                details={"swap": True, "new": new_id})
             else:
                 clear_participant(args.sender, old)
+            if new_tab:
+                remember_iterm_session(new_id, new_tab["session"], new_tab["cli"])
+            if old_tab:
+                close_tabs_for({old: old_tab})
             if args.clean:
                 folder = os.path.join(base, "artifacts", old)
                 if os.path.isdir(folder):
                     shutil.rmtree(folder)
-        if new_handover:
-            os.makedirs(os.path.dirname(new_handover), exist_ok=True)
-            with open(new_handover, "w", encoding="utf-8") as fh:
-                fh.write(handover_text)
-        run_spawn(plan)
         record_message(
             args.sender, "all", "update",
             f"Swapped heads: {plan['name']} ({new_id}) is starting in a new terminal and takes over from {old}.",
@@ -2287,6 +2323,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     if isinstance(payload.get("reply_to"), int)
                     else None,
                     attachments=attachments,
+                    via="page",
                 )
             except ValueError as exc:
                 self._json({"error": str(exc)}, code=400)
@@ -2364,6 +2401,18 @@ def cmd_remote(args: argparse.Namespace) -> int:
     return 0
 
 
+OWNER_FLAG_HELP = "Only for the owner typing in a terminal: allow --from user (agents never use this)"
+
+
+def refuse_user_impersonation(args: argparse.Namespace) -> str | None:
+    """BC-062: agents send as their own id. `--from user` on the command line
+    needs --owner, and such records are tagged via=terminal for the page."""
+    if getattr(args, "sender", None) == "user" and not getattr(args, "owner", False):
+        return ("--from user is the owner's identity. Agents send, kick and spawn as their own id "
+                "(e.g. --from orchestrator). If you are the owner typing in a terminal, add --owner.")
+    return None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="bmad-comms multi-agent bridge")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2392,6 +2441,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_send = sub.add_parser("send", help="Atomically write the next message")
     p_send.add_argument("--from", dest="sender", required=True)
+    p_send.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
     p_send.add_argument(
         "--to",
         dest="recipient",
@@ -2429,6 +2479,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Remove a participant from the sidebar and delete its messages",
     )
     p_clear.add_argument("participant", help="Exact participant id, e.g. fixer or fixer-3.2")
+    p_clear.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
     p_clear.add_argument("--from", dest="sender", default="sys-admin",
                          help="Who clears: orchestrator, sys-admin, or user")
     p_clear.set_defaults(func=cmd_clear)
@@ -2456,6 +2507,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="auto (default): testers in Cursor, developers in Claude, others balanced; "
                             "claude = Claude Code; cursor = the Cursor CLI agent")
         p.add_argument("--permission-mode", default=None, help="Passed to claude --permission-mode")
+        p.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
         p.add_argument("--from", dest="sender", default="orchestrator",
                        help="Who does it: you (any agent in this chat, when the user asks), or user")
         p.add_argument("--dry-run", action="store_true", help="Print the plan; change nothing")
@@ -2477,7 +2529,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_kick = sub.add_parser("kick", help="Kick another agent: disconnect it, keep a handover, close its tab")
     p_kick.add_argument("participant", help="Participant id to kick")
-    p_kick.add_argument("--from", dest="sender", required=True, help="You (the agent doing the kick), or user")
+    p_kick.add_argument("--from", dest="sender", required=True, help="You (the agent doing the kick)")
+    p_kick.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
     p_kick.add_argument("--reason", default="", help="Why, shown in the chat")
     p_kick.add_argument("--no-handover", action="store_true", help="Do not write artifacts/<id>/HANDOVER.md")
     p_kick.set_defaults(func=cmd_kick)
@@ -2544,6 +2597,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    problem = refuse_user_impersonation(args)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
     return args.func(args)
 
 

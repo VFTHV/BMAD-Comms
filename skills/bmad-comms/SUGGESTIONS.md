@@ -45,30 +45,6 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Open tickets
 
-- [ ] **BC-065** — Remember the composer's recipients, type and unsent text across reloads
-  - **Date:** 2026-12-27
-  - **Source:** user (bridge seq 794, bridge session 261224-course-subscription)
-  - **Area:** comms.html (`scripts/comms/js/11-composer.js`, the To picker, the Type select)
-  - **Problem:** Reloading the chat page resets To back to all agents and Type back to message, and loses whatever the owner was typing.
-  - **Suggestion:** Save the selected recipients and the message type in localStorage and restore them on load. Also save the text being typed, debounced (for example about 500 ms after the last keystroke), restore it into the message box after a reload, and clear it when the message is sent. Key the saved values by chat session, so another chat on the same browser keeps its own. Drop saved recipients that are no longer participants.
-  - **Evidence / context:** Owner's request at seq 794, logged only for now (not built).
-
-- [ ] **BC-061** — `swap` kicks the old agent before it starts the new one
-  - **Date:** 2026-12-27
-  - **Source:** sys-admin (bridge seq 755 and 779, bridge session 261224-course-subscription)
-  - **Area:** `scripts/bridge.py` (`cmd_swap`)
-  - **Problem:** When the spawn fails (iTerm did not answer AppleScript), the old orchestrator was already kicked, so the chat had no orchestrator until the owner stepped in.
-  - **Suggestion:** Spawn first and kick or clear the old agent only after the spawn succeeds (or after the new agent joins); on failure, leave the old agent in place and report the error.
-  - **Evidence / context:** seq 751–754: the orchestrator handed over and was kicked, then every iTerm call timed out.
-
-- [ ] **BC-062** — Any agent can post as `user`
-  - **Date:** 2026-12-27
-  - **Source:** sys-admin (bridge seq 779, bridge session 261224-course-subscription)
-  - **Area:** `scripts/bridge.py` (`send`, `spawn`, `kick`)
-  - **Problem:** `--from user` is accepted from any shell, so an agent's message can read as the owner's. Amelia's kick and spawn appeared as sent by the user (seq 753, 763), and the orchestrator now asks the owner to confirm pushes in its own terminal because of this.
-  - **Suggestion:** Refuse `--from user` on the command line unless a flag the owner sets (or a token that only the chat page holds) is given, and tag records written by the chat server so the page can show which messages really came from the owner.
-  - **Evidence / context:** BC-060 lets agents kick and spawn under their own id, so they no longer need `--from user`.
-
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
   - **Date:** 2026-12-25
   - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
@@ -78,6 +54,42 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
 ## Done tickets
+
+- [x] **BC-066** — Copy and Read aloud buttons under each message
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 802, bridge session 261224-course-subscription), with a screenshot of ChatGPT's message actions
+  - **Area:** comms.html (`js/06-messages.js`, `css/messages.css`)
+  - **Problem:** There is no quick way to copy a message or hear it read out, on the Mac or the phone.
+  - **Suggestion:** One row of icons under each message, like ChatGPT's: copy, and speak with the device's own voice (Mac or iPhone). Use only the message text, not its details. No fancy text-to-speech for now.
+  - **Evidence / context:** Owner's request at seq 802.
+  - **Resolved:** 2026-12-27 — sys-admin — Each agent and user message ends with a row of two icon buttons. Copy copies the full message text, including the hidden part of a collapsed message but never `details`. It uses the clipboard API on https and this Mac, and falls back to a hidden textarea plus `execCommand("copy")` on the phone's http page; the icon turns into a check for 1.5 s. Read aloud uses `speechSynthesis` with the device's default voice, which works over http too; it turns into a stop icon while speaking, and a second tap or another message's button stops it. On desktop the row is dimmed until hover. Tested in Chromium with a stubbed speech engine: copy put all 759 characters of a collapsed message on the clipboard, speak was called with the message text and toggled to Stop and back, the phone layout kept a 390px width, and there were no console errors. Real speech on the Mac and the iPhone has not been heard yet.
+
+- [x] **BC-065** — Remember the composer's recipients, type and unsent text across reloads
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 794, bridge session 261224-course-subscription)
+  - **Area:** comms.html (`scripts/comms/js/11-composer.js`, the To picker, the Type select)
+  - **Problem:** Reloading the chat page resets To back to all agents and Type back to message, and loses whatever the owner was typing.
+  - **Suggestion:** Save the selected recipients and the message type in localStorage and restore them on load. Also save the text being typed, debounced (for example about 500 ms after the last keystroke), restore it into the message box after a reload, and clear it when the message is sent. Key the saved values by chat session, so another chat on the same browser keeps its own. Drop saved recipients that are no longer participants.
+  - **Evidence / context:** Owner's request at seq 794, logged only for now (not built).
+  - **Resolved:** 2026-12-27 — sys-admin — New `js/18-composer-memory.js` saves To, Type and the text in localStorage (key per host:port, so per chat; file:// pages add the port). Text saves 400 ms after the last keystroke and on pagehide, and is cleared on send. Type restores at load; recipients restore once the To options arrive (`restoredTo` in `applyToOptions`), dropping ids that are no longer participants. Tested in Chromium: after choosing the orchestrator, question and a half-typed draft, a reload restored all three; after sending, a reload showed an empty box with the recipient kept.
+
+- [x] **BC-062** — Any agent can post as `user`
+  - **Date:** 2026-12-27
+  - **Source:** sys-admin (bridge seq 779, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (`send`, `spawn`, `kick`)
+  - **Problem:** `--from user` is accepted from any shell, so an agent's message can read as the owner's. Amelia's kick and spawn appeared as sent by the user (seq 753, 763), and the orchestrator now asks the owner to confirm pushes in its own terminal because of this.
+  - **Suggestion:** Refuse `--from user` on the command line unless a flag the owner sets (or a token that only the chat page holds) is given, and tag records written by the chat server so the page can show which messages really came from the owner.
+  - **Evidence / context:** BC-060 lets agents kick and spawn under their own id, so they no longer need `--from user`.
+  - **Resolved:** 2026-12-27 — sys-admin — Records sent as `user` carry `via`: `page` from the chat server, `terminal` from the command line. `--from user` on the command line (send, kick, spawn, swap, clear) is refused unless `--owner` is given, with a message telling agents to use their own id; agents no longer need `user` because BC-060 lets them kick and spawn as themselves. The page shows a dashed "via terminal" badge next to You on terminal messages. This cannot stop a process running as the owner from adding `--owner`, but it makes impersonation deliberate and visible. Tested: plain `--from user` was refused; with `--owner` the record had `via: terminal` and the page showed the badge.
+
+- [x] **BC-061** — `swap` kicks the old agent before it starts the new one
+  - **Date:** 2026-12-27
+  - **Source:** sys-admin (bridge seq 755 and 779, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (`cmd_swap`)
+  - **Problem:** When the spawn fails (iTerm did not answer AppleScript), the old orchestrator was already kicked, so the chat had no orchestrator until the owner stepped in.
+  - **Suggestion:** Spawn first and kick or clear the old agent only after the spawn succeeds (or after the new agent joins); on failure, leave the old agent in place and report the error.
+  - **Evidence / context:** seq 751–754: the orchestrator handed over and was kicked, then every iTerm call timed out.
+  - **Resolved:** 2026-12-27 — sys-admin — `swap` now writes the handover and runs the spawn first; only when the spawn works does it kick or clear the old participant, close its tab and delete its artifacts. On failure it puts the old agent's tab record back and reports the error. With the same id, the new tab (recorded under that id) is held out of the kick so only the old tab closes. Tested with a stand-in `osascript` that fails: swap exited 2, the old tester stayed listening and no new participant appeared; `--dry-run` lists the steps in the new order.
 
 - [x] **BC-064** — https for phone access, so recording works on the phone
   - **Date:** 2026-12-27
