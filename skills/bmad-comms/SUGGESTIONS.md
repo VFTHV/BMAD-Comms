@@ -45,6 +45,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Open tickets
 
+- [ ] **BC-067** — Relative time on recent message cards
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 851, bridge session 261224-course-subscription)
+  - **Area:** comms.html (`js/02-format.js`, `js/06-messages.js`)
+  - **Problem:** Every message card shows a clock time with seconds, so it is hard to tell at a glance which messages just arrived.
+  - **Suggestion:** Under a minute old, show "Just now". From 1 to 5 minutes, show "1 min ago" up to "5 min ago". After that, show the usual clock time. Keep the exact time in a hover tooltip and update the labels while the page stays open.
+  - **Evidence / context:** Owner's request at seq 851, which asked to follow chat-app conventions.
+
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
   - **Date:** 2026-12-25
   - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
