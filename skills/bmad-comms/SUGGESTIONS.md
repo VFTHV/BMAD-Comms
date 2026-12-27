@@ -45,14 +45,6 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Open tickets
 
-- [ ] **BC-067** — Relative time on recent message cards
-  - **Date:** 2026-12-27
-  - **Source:** user (bridge seq 851, bridge session 261224-course-subscription)
-  - **Area:** comms.html (`js/02-format.js`, `js/06-messages.js`)
-  - **Problem:** Every message card shows a clock time with seconds, so it is hard to tell at a glance which messages just arrived.
-  - **Suggestion:** Under a minute old, show "Just now". From 1 to 5 minutes, show "1 min ago" up to "5 min ago". After that, show the usual clock time. Keep the exact time in a hover tooltip and update the labels while the page stays open.
-  - **Evidence / context:** Owner's request at seq 851, which asked to follow chat-app conventions.
-
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
   - **Date:** 2026-12-25
   - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
@@ -62,6 +54,15 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
 ## Done tickets
+
+- [x] **BC-067** — Relative time on recent message cards
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 851, bridge session 261224-course-subscription)
+  - **Area:** comms.html (`js/02-format.js`, `js/06-messages.js`)
+  - **Problem:** Every message card shows a clock time with seconds, so it is hard to tell at a glance which messages just arrived.
+  - **Suggestion:** Under a minute old, show "Just now". From 1 to 5 minutes, show "1 min ago" up to "5 min ago". After that, show the usual clock time. Keep the exact time in a hover tooltip and update the labels while the page stays open.
+  - **Evidence / context:** Owner's request at seq 851, which asked to follow chat-app conventions.
+  - **Resolved:** 2026-12-27 — sys-admin — Message cards and system lines show "Just now" under a minute, "1 min ago" to "5 min ago" through the fifth minute, and then the clock time. The exact date and time is the hover tooltip. Labels refresh every 5 seconds and when the page becomes visible again; only recent messages are checked. Tested in Chromium on desktop and iPhone 14 sizes with a simulated clock: labels advanced and switched to the clock time, with no console errors.
 
 - [x] **BC-066** — Copy and Read aloud buttons under each message
   - **Date:** 2026-12-27

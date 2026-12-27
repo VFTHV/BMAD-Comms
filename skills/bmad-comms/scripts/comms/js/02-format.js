@@ -8,6 +8,26 @@ const fmtTime = (iso) => {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 };
 
+// BC-067: recent messages read "Just now" or "N min ago" (up to 5), older
+// ones the clock time. Returns "" once the message is past that window.
+const recentTime = (iso, now = Date.now()) => {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const minutes = Math.max(0, Math.floor((now - t) / 60_000));
+  if (minutes < 1) return "Just now";
+  if (minutes <= 5) return `${minutes} min ago`;
+  return "";
+};
+
+const messageTimeHtml = (iso) => {
+  const clock = fmtTime(iso);
+  if (!clock) return "";
+  const recent = recentTime(iso);
+  const exact = new Date(iso).toLocaleString();
+  const live = recent ? ` data-recent="${esc(iso)}"` : "";
+  return `<time datetime="${esc(iso)}" title="${esc(exact)}"${live}>${esc(recent || clock)}</time>`;
+};
+
 const relTime = (iso) => {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "unknown";
