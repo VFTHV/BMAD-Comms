@@ -1,18 +1,154 @@
+.header-icon, .drawer-close, .drawer-backdrop { display: none; }
+
+/* BC-057: phone layout. Participants live in a drawer opened from the
+   hamburger; the composer is one compact row like a messaging app. */
 @media (max-width: 760px) {
-  main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  /* Pin the page to the screen: only the message list scrolls. */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; height: auto; overflow: hidden; overscroll-behavior: none; }
+  /* iOS zooms into any field under 16px and stays zoomed; keep them all at 16px. */
+  input, select, textarea, .to-trigger { font-size: 16px; }
+  #messages { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .msg { max-width: 100%; min-width: 0; }
+  .msg pre { max-width: 100%; overflow-x: auto; }
+  header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 8px 10px;
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  header h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+  #sessionPill, header .path { display: none; }
+  header .pill { padding: 2px 8px; }
+  #connLabel { display: none; }
+  #connDot { margin-right: 0; }
+  .header-icon {
+    display: inline-flex;
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    flex: none;
+    border-radius: 10px;
+    background: var(--panel-2);
+  }
+  .header-icon svg { width: 20px; height: 20px; }
+  .header-icon[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+  .menu-count {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--ok);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+  }
+
+  main { display: block; position: relative; }
   .split-handle, .composer-handle { display: none; }
   aside {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    padding: 8px 10px;
-    align-items: center;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 70;
+    width: min(320px, 86vw);
+    padding: max(14px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom));
+    border-right: 1px solid var(--border);
+    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.25);
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    overflow-y: auto;
   }
-  .sidebar-head { margin: 0; }
-  aside h2 { display: none; }
+  body.drawer-open aside { transform: none; }
+  .drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(0, 0, 0, 0.35);
+  }
+  .drawer-backdrop[hidden] { display: none !important; }
+  .drawer-close { display: inline-block; margin-left: auto; padding: 4px 12px; }
+  .sidebar-head { margin: 0 0 10px 2px; }
   .sidebar-hint { display: none; }
-  #agents .agent { margin-bottom: 0; min-width: 150px; }
-  header .path { max-width: 100%; }
+  #agents .agent { margin-bottom: 8px; min-width: 0; }
+  #agentMenu { z-index: 90; }
+
+  .chat { height: 100%; }
+  .chat-find { display: none; padding: 8px 10px; }
+  body.find-open .chat-find { display: block; }
+  .chat-find input { font-size: 16px; width: 100%; max-width: none; }
+  #messages { padding: 10px; }
+
+  .composer {
+    display: grid;
+    /* To | Type on top, the buttons on their own row, then a full-width
+       text box with the send button. */
+    grid-template-columns: auto auto minmax(0, 1fr) 84px 40px;
+    grid-template-rows: auto auto auto auto auto auto;
+    align-items: end;
+    gap: 6px 6px;
+    height: auto !important;
+    min-height: 0;
+    max-height: 70dvh;
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  }
+  .composer-row { display: contents; }
+  .composer > .composer-row > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .to-multiselect { grid-column: 1 / 4; grid-row: 1; min-width: 0; }
+  .to-trigger { width: 100%; max-width: none; min-width: 0; padding: 6px 10px; }
+  .to-trigger .to-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #statusSelect { grid-column: 4 / 6; grid-row: 1; min-width: 0; width: 100%; }
+  .settings-panel { grid-column: 1 / -1; grid-row: 3; max-height: 50dvh; overflow-y: auto; font-size: 14px; }
+  .settings-panel input[type="text"] { font-size: 16px; }
+  .pending-attachments { grid-column: 1 / -1; grid-row: 4; }
+  .attach-button { grid-column: 1; grid-row: 2; }
+  .record-card { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+  #messageInput {
+    grid-column: 1 / 5;
+    grid-row: 5;
+    min-height: 40px;
+    max-height: 140px;
+    height: 40px;
+    padding: 9px 12px;
+    font-size: 16px; /* 16px stops iOS zooming in on focus */
+    line-height: 1.35;
+    border-radius: 20px;
+    resize: none;
+  }
+  .send {
+    grid-column: 5;
+    grid-row: 5;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    position: relative;
+  }
+  .send::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 18px;
+    height: 18px;
+    background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  .send-hint { display: none; }
+  #errorText { grid-column: 1 / -1; grid-row: 6; }
+  #errorText:empty { display: none; }
+  button.icon-button { width: 36px; height: 36px; }
+  .record-card { padding: 0; gap: 4px; border: 0; background: transparent; }
+  .jump-latest { bottom: 8px; }
 }

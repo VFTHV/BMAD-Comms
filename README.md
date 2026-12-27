@@ -48,4 +48,8 @@ From this checkout before a push:
 npx skills add . -g --skill bmad-comms -a cursor -a claude-code
 ```
 
+### Phone and other devices (optional)
+
+The chat page listens only on this Mac. To use it from your phone, install [Tailscale](https://tailscale.com) on the Mac and the phone, then rerun `setup_comms.py` with `--remote tailscale` (http, token-protected) or `--remote tailscale-https` (https, needed for voice recording on the phone; first turn on HTTPS Certificates in the Tailscale admin console and Use Tailscale DNS on the phone). `bridge.py remote --copy` puts the access link on your clipboard. Never use a public tunnel: the page has no login of its own. Details: `skills/bmad-comms/SKILL.md`, section "Open the chat on your phone".
+
 `setup_comms.py` copies the slash command into `~/.agents/commands/bmad-comms.md` when missing and symlinks `~/.claude/commands/bmad-comms.md` to that file.

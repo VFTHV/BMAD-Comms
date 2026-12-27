@@ -125,7 +125,20 @@ section.chat {
 }
 .badge.status-passed, .badge.status-fix_done, .badge.status-answer { color: var(--ok); }
 .badge.status-instruction, .badge.status-testing, .badge.status-fixing, .badge.status-update { color: var(--accent); }
-.msg-body { white-space: pre-wrap; }
+.msg-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-body.collapsible .msg-full { display: block; }
+.msg-body.collapsible .msg-preview { display: none; }
+.msg-body.collapsible.collapsed .msg-full { display: none; }
+.msg-body.collapsible.collapsed .msg-preview { display: inline; }
+button.msg-more {
+  margin-top: 4px;
+  padding: 2px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
 .msg-body a, .msg details a {
   color: var(--accent);
   text-decoration: underline;

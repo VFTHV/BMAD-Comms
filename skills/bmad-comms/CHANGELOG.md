@@ -2,6 +2,54 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-064
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-064
+- **Files:** `README.md`, `skills/bmad-comms/scripts/setup_comms.py`, `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/comms/js/13-recording.js`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** https phone access through Tailscale Serve, so recording works on the phone
+- **Body:** `setup_comms.py --remote tailscale-https` serves the chat at `https://<mac>.<tailnet>.ts.net/` once HTTPS certificates are on in the tailnet. Forwarded requests still need the token. Over plain http the page explains why Record is unavailable.
+
+## 2026-12-27 — BC-063
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-063
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/comms/js/05-participants.js`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Agent CLI by role, balanced spawns, and `bridge.py usage`
+- **Body:** Spawns default to `--cli auto`: testers in Cursor, developers in Claude Code, and other kinds on whichever CLI runs fewer agents. Cards show each agent's CLI. `bridge.py usage` reports agents per CLI and today's Claude Code tokens; neither CLI reports a balance.
+
+## 2026-12-27 — BC-059, BC-060
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-059, BC-060
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Cursor CLI spawns, tabs beside the spawner, and agent-run kicks that close tabs
+- **Body:** `spawn --cli cursor` starts Cursor's CLI agent instead of Claude, and new iTerm tabs open in the spawning agent's own window. Any agent in the chat may spawn or kick when the user asks. The new `bridge.py kick` disconnects an agent, writes a handover from the chat log when it left none, and closes its iTerm tab, including tabs the owner opened by hand (joins now record their tab).
+
+## 2026-12-27 — BC-058
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-058
+- **Files:** `skills/bmad-comms/scripts/comms/index.html`, `css/responsive.css`, `css/messages.css`, `js/06-messages.js`, `js/11-composer.js`, `js/17-mobile.js`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Phone fixes and collapsible long messages
+- **Body:** On phones, Return adds a new line, the page no longer scrolls or zooms (fixed body, 16px fields), and the text box is full width below a row of attach, record and settings buttons. On every layout, messages over about 500 characters collapse to a preview with Show more / Show less.
+
+## 2026-12-27 — BC-057
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-057
+- **Files:** `skills/bmad-comms/scripts/comms/partials/header.html`, `partials/sidebar.html`, `partials/overlays.html`, `partials/composer.html`, `css/responsive.css`, `js/17-mobile.js` (new), `index.html`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Phone-friendly chat page
+- **Body:** Under 760px the header is one row with a hamburger and a search button, participants open as a sliding drawer (long-press for Kick out / Clear), and the composer is a compact messaging-style grid with a growing 16px text box and a round send button. Desktop layout is unchanged.
+
+## 2026-12-27 — BC-056
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-056
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/setup_comms.py`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Phone access over Tailscale, and a request guard
+- **Body:** `setup_comms.py --remote tailscale` makes the server also listen on this Mac's Tailscale address. Any request other than this Mac's own page needs a token (`.access_token`, given once as `?token=` and then kept in a cookie). New `bridge.py remote --show|--copy|--rotate`. The server no longer sends wildcard CORS, refuses cross-site `Origin`, rejects unknown Host headers without the token, and logs refusals. Tested with curl (local page, foreign Host, bad and good token, cookie, cross-site POST, file:// preflight), headless Chromium (page, send, settings panel), and live from an iPhone over Tailscale.
+
 ## 2026-12-27 — BC-055
 
 - **Date:** 2026-12-27

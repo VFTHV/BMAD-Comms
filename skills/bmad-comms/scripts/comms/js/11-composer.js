@@ -38,8 +38,10 @@ composer.addEventListener("submit", async (ev) => {
   }
 });
 
+// BC-058: on a phone, Return adds a new line; only the send button sends.
+const phoneLayout = window.matchMedia("(max-width: 760px)");
 input.addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && !phoneLayout.matches) {
     ev.preventDefault();
     composer.requestSubmit();
   }

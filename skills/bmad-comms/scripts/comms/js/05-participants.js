@@ -74,7 +74,7 @@ const renderAgents = (state) => {
       const ws = a.workspace ? `<div class="meta" title="${esc(a.workspace)}">${esc(a.workspace.split("/").slice(-2).join("/"))}</div>` : "";
       return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" data-status="${esc(a.status || "")}" draggable="true" role="button" tabindex="0" aria-pressed="false" title="Click to filter, drag to reorder, right-click to kick or clear">
         <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
-        <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}</div>
+        <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}${a.cli ? ` · ${esc(a.cli === "cursor" ? "Cursor" : "Claude")}` : ""}</div>
         <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
         ${ws}
       </div>`;

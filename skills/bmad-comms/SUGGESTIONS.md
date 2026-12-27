@@ -45,6 +45,30 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Open tickets
 
+- [ ] **BC-065** — Remember the composer's recipients, type and unsent text across reloads
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 794, bridge session 261224-course-subscription)
+  - **Area:** comms.html (`scripts/comms/js/11-composer.js`, the To picker, the Type select)
+  - **Problem:** Reloading the chat page resets To back to all agents and Type back to message, and loses whatever the owner was typing.
+  - **Suggestion:** Save the selected recipients and the message type in localStorage and restore them on load. Also save the text being typed, debounced (for example about 500 ms after the last keystroke), restore it into the message box after a reload, and clear it when the message is sent. Key the saved values by chat session, so another chat on the same browser keeps its own. Drop saved recipients that are no longer participants.
+  - **Evidence / context:** Owner's request at seq 794, logged only for now (not built).
+
+- [ ] **BC-061** — `swap` kicks the old agent before it starts the new one
+  - **Date:** 2026-12-27
+  - **Source:** sys-admin (bridge seq 755 and 779, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (`cmd_swap`)
+  - **Problem:** When the spawn fails (iTerm did not answer AppleScript), the old orchestrator was already kicked, so the chat had no orchestrator until the owner stepped in.
+  - **Suggestion:** Spawn first and kick or clear the old agent only after the spawn succeeds (or after the new agent joins); on failure, leave the old agent in place and report the error.
+  - **Evidence / context:** seq 751–754: the orchestrator handed over and was kicked, then every iTerm call timed out.
+
+- [ ] **BC-062** — Any agent can post as `user`
+  - **Date:** 2026-12-27
+  - **Source:** sys-admin (bridge seq 779, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (`send`, `spawn`, `kick`)
+  - **Problem:** `--from user` is accepted from any shell, so an agent's message can read as the owner's. Amelia's kick and spawn appeared as sent by the user (seq 753, 763), and the orchestrator now asks the owner to confirm pushes in its own terminal because of this.
+  - **Suggestion:** Refuse `--from user` on the command line unless a flag the owner sets (or a token that only the chat page holds) is given, and tag records written by the chat server so the page can show which messages really came from the owner.
+  - **Evidence / context:** BC-060 lets agents kick and spawn under their own id, so they no longer need `--from user`.
+
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
   - **Date:** 2026-12-25
   - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
@@ -54,6 +78,69 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
 ## Done tickets
+
+- [x] **BC-064** — https for phone access, so recording works on the phone
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 789, bridge session 261224-course-subscription)
+  - **Area:** `scripts/setup_comms.py` (`--remote`), `scripts/bridge.py` (`remote`), SKILL.md phone section
+  - **Problem:** On the iPhone, Record fails ("navigator.mediaDevices.getUserMedia" is undefined) because Safari gives pages the microphone only over https, and the Tailscale link is http.
+  - **Suggestion:** Add `--remote tailscale-https`: once the owner enables HTTPS certificates in the Tailscale admin console (DNS page), run `tailscale serve --bg --https=443 http://127.0.0.1:<port>` so the chat is at `https://<mac>.<tailnet>.ts.net/` with a real certificate, and print that link with the token. The phone must resolve MagicDNS names (Tailscale app: Use Tailscale DNS on). Check that the request guard accepts the proxied Host and Origin, and turn serve off with `--remote off`.
+  - **Evidence / context:** `tailscale status --json` shows no CertDomains yet, so HTTPS certificates are off in this tailnet. The page now explains the http limit and suggests keyboard dictation instead of showing the raw error.
+  - **Resolved:** 2026-12-27 — sys-admin — `setup_comms.py --remote tailscale-https` (the owner approved it in the chat at seq 791) checks that the tailnet has HTTPS certificates (`CertDomains`), refusing with the admin-console link when it does not. It then runs `tailscale serve --bg --https=443 http://127.0.0.1:<port>` and saves the mode in `.remote_access`; `--remote off` runs `tailscale serve --https=443 off`. If serve fails, setup falls back to http mode. `bridge.py remote --show/--copy` give the https link first. The request guard treats any request with `X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded` or `Tailscale-User-Login` as remote (token required even though it comes from 127.0.0.1) and accepts an `Origin` that matches `X-Forwarded-Host`; the token cookie gets `Secure` when `X-Forwarded-Proto` is https. The page explains the http limit instead of showing the raw `getUserMedia` error. Documented in SKILL.md, PROTOCOL and the repo README. Tested on a scratch chat: setup refused cleanly with certificates off; a forwarded request without the token got 403 whether the Host was kept or rewritten; with the token it got 303 and a Secure cookie; a forwarded POST from the chat's https origin got 200 and one from another site 403. The real `tailscale serve` run and recording on the iPhone are untested until the owner turns on HTTPS certificates.
+
+- [x] **BC-063** — Pick the agent CLI by role and balance spawns between Claude and Cursor
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 788, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (`spawn`, `swap`, `join`, new `usage`), `scripts/comms/js/05-participants.js`, SKILL.md, PROTOCOL, `commands/bmad-comms.md`
+  - **Problem:** The owner wants testers to be Cursor CLI agents and developers Claude Code agents, with orchestrator and sys-admin on either, and spawns balanced by remaining balance or spend when that can be checked.
+  - **Suggestion:** Default the CLI by role, check balances if possible, and spawn in a balanced way.
+  - **Evidence / context:** Owner's instruction at seq 788.
+  - **Resolved:** 2026-12-27 — sys-admin — `--cli auto` is the new default for `spawn` and `swap`: testers start in Cursor and fixers in Claude (each falls back to the other CLI if missing). Other kinds go to the CLI with fewer agents running in the chat, with ties going to Claude. `join` stores `cli` (from `CLAUDECODE` / `CURSOR_AGENT`) on the participant, and the card shows "· Claude" or "· Cursor". New `bridge.py usage` prints agents running per CLI, today's Claude Code tokens summed from `~/.claude/projects` transcripts (usage numbers only), and the next auto picks. Balance and spend could not be read: Claude Code has no usage subcommand and the Cursor CLI has none either (it keeps no token counts locally), so balancing counts running agents and the docs point the owner to claude.ai Settings > Usage and cursor.com/dashboard. If either vendor adds a usage command, switch `choose_cli` to it. Tested on a scratch chat: auto picked Cursor for a tester, Claude for a fixer, and Cursor for an orchestrator while two Claude agents ran; `usage` returned the counts and today's Claude tokens; cards showed the CLI with no console errors.
+
+- [x] **BC-059** — Spawn Cursor CLI agents too, and put new tabs in the spawning agent's window
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 775 and 787, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (`spawn`, `swap`), SKILL.md, PROTOCOL, `commands/bmad-comms.md`
+  - **Problem:** `spawn` could start only Claude Code. The owner also wants Cursor's CLI agent (`agent`) started in an iTerm tab. And when Amelia spawned the orchestrator, it opened in a new window because the chat's remembered window had been closed; the owner wants it as another tab beside the agent that spawned it.
+  - **Suggestion:** Add a Cursor option to spawn; open the tab in the spawning agent's own window.
+  - **Evidence / context:** seq 762–775.
+  - **Resolved:** 2026-12-27 — sys-admin — `spawn`/`swap --cli cursor` start `agent` with a plain-text prompt that runs the bmad-comms skill (the Cursor CLI has the skill but not the slash command); `--permission-mode` stays Claude-only. With iTerm, the AppleScript first looks for the window that holds the caller's iTerm session (`ITERM_SESSION_ID`), then the remembered chat window, then makes one. Any agent that is in the chat may spawn (see BC-060). Tested: a spawn run from an iTerm tab opened its Cursor tab in that same window, and the Cursor agent started. Its first run in the worktree stopped at Cursor's "Trust this workspace" prompt, which the owner answers once; I chose Quit there rather than trust the folder for them, so a Cursor agent joining the chat end to end is not yet tested.
+
+- [x] **BC-060** — Agents kick other agents themselves, keep a handover, and close their tab
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 787, bridge session 261224-course-subscription)
+  - **Area:** `scripts/bridge.py` (new `kick` and hidden `close-tabs` commands, `join`, `record_message`), SKILL.md, PROTOCOL, `commands/bmad-comms.md`
+  - **Problem:** When the owner told an agent to kick another, it messaged the target asking it to leave, which a stuck agent never does. Only orchestrator, sys-admin and user could kick. Tabs closed only for agents that `spawn` opened, not for agents the owner started by hand.
+  - **Suggestion:** Kicking from one agent to another is done programmatically and closes the kicked agent's iTerm tab; the kicker may write the handover. An agent leaving on its own writes its own handover.
+  - **Evidence / context:** Owner's instruction at seq 787.
+  - **Resolved:** 2026-12-27 — sys-admin — New `bridge.py kick <id> --from <you> [--reason] [--no-handover]`: any current participant (not kicked or offline) or the user may kick or spawn; it refuses self-kicks (leave instead) and unknown ids. It writes `artifacts/<id>/HANDOVER.md` from the chat log (last 8 messages sent and received) unless one exists. `join` now records the iTerm session of any Claude Code (`CLAUDECODE=1`) or Cursor (`CURSOR_AGENT=1`) agent in `.iterm_sessions.json` (new `{session, cli}` format; old entries still read). Tab closing runs in a detached `close-tabs` worker: after 15s it presses Esc (stops a turn, declines any prompt), quits the agent (`/exit` or Ctrl+D twice), and when only shells remain on the tab's tty it types `exit`; it gives up after 2 minutes if the agent still runs. Docs tell agents to kick themselves, never ask the target to leave, and to write their own handover before leaving. Tested on a scratch chat in real iTerm: a stand-in agent started by hand in a new window recorded its tab at join; a fixer kicked it, the handover was written with its last messages, and the tab closed after 18 seconds. Ctrl+D quitting a joined Cursor agent is untested (see BC-059).
+
+- [x] **BC-058** — Phone fixes from the owner's first real use, and collapsible long messages
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 759, bridge session 261224-course-subscription), using BC-057 on an iPhone
+  - **Area:** comms.html (`scripts/comms/`)
+  - **Problem:** (1) On the phone, Return sent the message; the owner wants Return to add a new line and only the send icon to send. (2) The page scrolled sideways and up and down, as if bigger than the phone. (3) Long messages fill the screen; they should be limited to a number of characters and expand or collapse, on both layouts. (4) The text box shared its row with the attach, record and settings buttons; it should be full width with those buttons above it.
+  - **Suggestion:** Fix all four and reinstall.
+  - **Evidence / context:** Owner's report from the iPhone. The likely cause of (2) is iOS zooming into the 14px Type picker and To button on focus and staying zoomed, plus the body scrolling under the address bar.
+  - **Resolved:** 2026-12-27 — sys-admin — (1) Under 760px, Enter no longer submits (`11-composer.js`); desktop Enter still sends. (2) On phones the body is fixed to the screen with overscroll off, only the message list scrolls, every input, select, textarea and the To button are 16px, text-size-adjust is off, messages and `pre` blocks cannot exceed the width, and the viewport has `viewport-fit=cover`. (3) Messages over about 500 characters render a preview cut at a word break with a Show more / Show less pill (`messageBodyHtml` in `06-messages.js`); Find still matches the full text. (4) The phone composer grid puts To and Type on row 1, the attach, record and settings buttons on row 2, the settings panel and attachments below them, and a full-width text box with the send button at the bottom. Tested in iPhone 14 emulation: page size equals the screen and page scroll stays at 0,0; fields are 16px; Return adds a newline and the send button sends; collapse and expand work; the text box is 328 of 390px; desktop Enter still sends and long messages collapse there too; no console errors.
+
+- [x] **BC-057** — Make the chat page phone-friendly: participants in a hamburger drawer, a compact message box
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 749, bridge session 261224-course-subscription), after opening the chat on an iPhone over Tailscale
+  - **Area:** comms.html (`scripts/comms/`)
+  - **Problem:** On a phone the header wraps onto three lines, the participant cards fill most of the screen, the messages get a sliver, and the message box controls take three rows. Right-click (kick/clear) does not exist on a phone, and iOS zooms in when the 14px text box is focused.
+  - **Suggestion:** Put the participants behind a hamburger menu that slides in, and redesign the message box for phone size. Design it against a separate test chat at phone size, then build it.
+  - **Evidence / context:** Screenshots of a scratch chat in Playwright's iPhone 14 emulation (390×664), before and after.
+  - **Resolved:** 2026-12-27 — sys-admin — Under 760px: a one-row header (hamburger with an online-agents badge, title, live dot, search button); participants in a drawer that slides in from the left with a backdrop, a Done button and Escape; long-press on a card opens Kick out / Clear and swallows the click that follows; the find box opens from the search button and takes the full width; the composer is a grid with To and Type on top and attach, record, settings, a growing text box (one row, 16px, short "Message" placeholder) and a round send button below; safe-area insets and `100dvh`. Desktop is unchanged. New `scripts/comms/js/17-mobile.js`. Tested in iPhone 14 emulation: drawer open and close, filter tap, badge count with live listeners, typing and sending, box shrinks after send, settings panel labels, find, long-press with CDP touch events, no console errors, no horizontal scroll; desktop checked at 1400px.
+
+- [x] **BC-056** — Open the chat on a phone over Tailscale, and refuse requests from other websites
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 727 and 729, bridge session 261224-course-subscription); the CORS problem found by sys-admin
+  - **Area:** bridge.py | setup_comms.py | SKILL.md | PROTOCOL.template.md | commands/bmad-comms.md
+  - **Problem:** The owner wants to see and use the chat page from their phone, like an IDE's port forwarding. The server only listens on 127.0.0.1, and it answers every request with `Access-Control-Allow-Origin: *` and checks neither the Host nor the Origin, so any web page open in the owner's browser could read the chat and post instructions to agents through localhost.
+  - **Suggestion:** Document and support a safe way to reach the page from the owner's own devices (Tailscale), and close the cross-site hole.
+  - **Evidence / context:** User asked at seq 727 for port forwarding, at seq 729 to test Tailscale and then add it to the skill, and at seq 749 to record what we learned for future SysAdmins. Tested live on 2026-12-27: the owner opened the chat on an iPhone over Tailscale and posted from it (seq 744).
+  - **Resolved:** 2026-12-27 — sys-admin — `setup_comms.py --remote tailscale|off` adds or removes a second listener on this Mac's Tailscale IPv4 address and keeps the choice in `.remote_access`. Requests that are not from this Mac's own 127.0.0.1/localhost page need the token in `.access_token` (`?token=` once, then an HttpOnly SameSite=Lax cookie, or `Authorization: Bearer`). Cross-site `Origin` is refused, wildcard CORS is gone (only file:// pages on this Mac get `Origin: null` CORS), and refusals are logged with a reason. `bridge.py remote --show|--copy|--rotate` prints or copies the IP and MagicDNS links. SKILL and PROTOCOL document the setup, a SysAdmin runbook (troubleshooting the two phone errors, what keeps the link working, restarts, Remote Control vs Tailscale), the link-secrecy rule, the no-public-tunnel rule, and the http/microphone limit. Fixes found while testing: the iPhone could not resolve the MagicDNS name (the IP link works), and Safari dropped a SameSite=Strict cookie on the first redirect (now Lax).
 
 - [x] **BC-055** — Close a spawned agent's iTerm tab when it is kicked or cleared
   - **Date:** 2026-12-27

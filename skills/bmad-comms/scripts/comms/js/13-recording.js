@@ -249,6 +249,13 @@ const startRecording = async () => {
     errorText.textContent = "Enter an OpenAI API key in Recording settings before recording.";
     return;
   }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    // Browsers give pages the microphone only over https (or on this Mac).
+    errorText.textContent = window.isSecureContext
+      ? "This browser does not allow recording here."
+      : "Recording needs an https link, and this one is http. Use your keyboard's dictation mic for now, or ask the sys-admin to turn on https for this chat.";
+    return;
+  }
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     recordChunks = [];
