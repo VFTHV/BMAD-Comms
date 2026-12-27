@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -123,14 +124,67 @@ def stop_recorded_server(bridge_dir: str, port: int) -> bool:
     return not health_ok(port, bridge_dir)
 
 
+TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+
+
+def tailscale_info() -> dict:
+    """This Mac's Tailscale IPv4 address and MagicDNS name (BC-056)."""
+    cli = shutil.which("tailscale") or (TAILSCALE_APP_CLI if os.path.exists(TAILSCALE_APP_CLI) else "")
+    if not cli:
+        raise RuntimeError("Tailscale is not installed (brew install --cask tailscale-app)")
+    try:
+        out = subprocess.run([cli, "status", "--json"], capture_output=True, text=True, timeout=10)
+        status = json.loads(out.stdout or "{}")
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"could not read Tailscale status: {exc}")
+    if status.get("BackendState") != "Running":
+        raise RuntimeError("Tailscale is not connected; open Tailscale and sign in")
+    me = status.get("Self") or {}
+    ips = [ip for ip in me.get("TailscaleIPs") or [] if "." in ip]
+    if not ips:
+        raise RuntimeError("Tailscale has no IPv4 address for this Mac")
+    return {"ip": ips[0], "dns": (me.get("DNSName") or "").rstrip("."),
+            "cli": cli, "cert_domains": status.get("CertDomains") or []}
+
+
+def tailscale_serve(info: dict, port: int, on: bool) -> str:
+    """BC-064: put the chat at https://<mac>.<tailnet>.ts.net/ with `tailscale
+    serve` (a real certificate; browsers then allow the microphone), or turn
+    that off. Returns '' on success, else what went wrong."""
+    cmd = [info["cli"], "serve", "--bg", "--https=443", f"http://127.0.0.1:{port}"] if on \
+        else [info["cli"], "serve", "--https=443", "off"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30,
+                             stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return "tailscale serve did not finish (it may be waiting for HTTPS to be enabled in the admin console)"
+    except OSError as exc:
+        return str(exc)
+    return "" if out.returncode == 0 else (out.stderr or out.stdout).strip()
+
+
+def ensure_access_token(bridge_dir: str) -> str:
+    path = os.path.join(bridge_dir, ".access_token")
+    token = read_small(path)
+    if not token:
+        token = secrets.token_urlsafe(16)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(token + "\n")
+        os.chmod(path, 0o600)
+    return token
+
+
 def ensure_server(
-    bridge_dir: str, bridge_py: str, preferred_port: int | None
+    bridge_dir: str, bridge_py: str, preferred_port: int | None, extra_hosts: list[str] | None = None
 ) -> tuple[int, bool]:
     """Reuse a healthy server for this bridge dir or start one. Returns (port, reused)."""
     port_file = os.path.join(bridge_dir, ".server_port")
     pid_file = os.path.join(bridge_dir, ".server_pid")
     hash_file = os.path.join(bridge_dir, ".server_code_hash")
-    code_hash = bridge_code_hash(bridge_py)
+    extra_hosts = extra_hosts or []
+    # The listen addresses are part of the hash, so turning remote access on
+    # or off restarts the server.
+    code_hash = bridge_code_hash(bridge_py) + ("|" + ",".join(extra_hosts) if extra_hosts else "")
     existing = read_small(port_file)
     if existing.isdigit() and health_ok(int(existing), bridge_dir):
         if read_small(hash_file) == code_hash:
@@ -142,7 +196,8 @@ def ensure_server(
     log_path = os.path.join(bridge_dir, "server.log")
     with open(log_path, "ab") as log_fh:
         proc = subprocess.Popen(
-            [sys.executable, bridge_py, "serve", "--host", "127.0.0.1", "--port", str(port)],
+            [sys.executable, bridge_py, "serve", "--host", "127.0.0.1", "--port", str(port)]
+            + [arg for host in extra_hosts for arg in ("--also-host", host)],
             cwd=bridge_dir,
             stdin=subprocess.DEVNULL,
             stdout=log_fh,
@@ -325,6 +380,13 @@ def main() -> int:
         default="",
         help="Current git branch name (used by --discover)",
     )
+    parser.add_argument(
+        "--remote",
+        choices=("tailscale", "tailscale-https", "off"),
+        default=None,
+        help="Reach the chat from your other devices over Tailscale, or turn that off "
+        "(default: keep the saved choice)",
+    )
     args = parser.parse_args()
 
     if args.discover:
@@ -413,7 +475,50 @@ def main() -> int:
     with open(os.path.join(bridge_dir, "comms.html"), "w", encoding="utf-8") as fh:
         fh.write(html)
 
-    port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port)
+    remote_file = os.path.join(bridge_dir, ".remote_access")
+    remote = None
+    try:
+        with open(remote_file, encoding="utf-8") as fh:
+            saved_mode = json.load(fh).get("mode")
+    except (OSError, ValueError, AttributeError):
+        saved_mode = None
+    mode = args.remote or saved_mode
+    if mode == "off":
+        if saved_mode == "tailscale-https":
+            try:
+                problem = tailscale_serve(tailscale_info(), 0, on=False)
+                if problem:
+                    print(f"could not turn off tailscale serve: {problem}", file=sys.stderr)
+            except RuntimeError as exc:
+                print(f"could not turn off tailscale serve: {exc}", file=sys.stderr)
+        if os.path.exists(remote_file):
+            os.remove(remote_file)
+    elif mode in ("tailscale", "tailscale-https"):
+        try:
+            info = tailscale_info()
+            if mode == "tailscale-https" and not info["cert_domains"]:
+                raise RuntimeError(
+                    "HTTPS certificates are off in this tailnet. Turn on HTTPS Certificates at "
+                    "https://login.tailscale.com/admin/dns, then rerun with --remote tailscale-https"
+                )
+            remote = {"mode": mode, "ip": info["ip"], "dns": info["dns"]}
+        except RuntimeError as exc:
+            if args.remote:
+                print(f"remote access not enabled: {exc}", file=sys.stderr)
+                return 2
+            print(f"remote access paused: {exc}", file=sys.stderr)
+    extra_hosts = [remote["ip"]] if remote else []
+    port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port, extra_hosts)
+    if remote:
+        ensure_access_token(bridge_dir)
+        remote["port"] = port
+        if remote["mode"] == "tailscale-https":
+            problem = tailscale_serve(info, port, on=True)
+            if problem:
+                print(f"https not enabled: {problem}", file=sys.stderr)
+                remote["mode"] = "tailscale"
+        with open(remote_file, "w", encoding="utf-8") as fh:
+            json.dump(remote, fh)
 
     bundled_command = os.path.join(skill_dir, "commands", "bmad-comms.md")
     agents_command = os.path.expanduser("~/.agents/commands/bmad-comms.md")
@@ -445,6 +550,14 @@ def main() -> int:
     print(f"server_url=http://127.0.0.1:{port}")
     print(f"server_port={port}")
     print(f"server_reused={'1' if reused else '0'}")
+    if remote:
+        host = remote["dns"] or remote["ip"]
+        # The full link carries the access token: never post it to the chat.
+        if remote["mode"] == "tailscale-https":
+            print(f"remote_url=https://{remote['dns']}/")
+        else:
+            print(f"remote_url=http://{host}:{port}/")
+        print("remote_link=run: python3 \"" + bridge_py + "\" remote --show (prints the link with its token)")
     return 0
 
 

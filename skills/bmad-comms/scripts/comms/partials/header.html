@@ -1,7 +1,14 @@
 <header>
+  <button type="button" class="header-icon menu-button" id="menuButton" aria-label="Participants" aria-controls="sidebar" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    <span class="menu-count" id="menuCount" hidden></span>
+  </button>
   <h1>__CHAT_TITLE__</h1>
   <span class="pill" id="sessionPill">session: —</span>
   <span class="pill"><span class="dot" id="connDot"></span><span id="connLabel">connecting…</span></span>
   <span class="pill filter-pill" id="filterPill" hidden></span>
   <span class="path" id="bridgePath"></span>
+  <button type="button" class="header-icon find-button" id="findToggle" aria-label="Find in the chat" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+  </button>
 </header>

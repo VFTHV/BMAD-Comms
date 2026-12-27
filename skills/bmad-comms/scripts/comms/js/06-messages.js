@@ -1,3 +1,27 @@
+// BC-058: long messages show their first MESSAGE_PREVIEW_CHARS characters
+// (cut at a word break) with Show more / Show less. Find still searches the
+// full text, which stays in the page.
+const MESSAGE_PREVIEW_CHARS = 500;
+const messageBodyHtml = (text) => {
+  const full = String(text || "");
+  if (full.length <= MESSAGE_PREVIEW_CHARS + 80) return `<div class="msg-body">${linkify(full)}</div>`;
+  let cut = full.lastIndexOf(" ", MESSAGE_PREVIEW_CHARS);
+  if (cut < MESSAGE_PREVIEW_CHARS * 0.6) cut = MESSAGE_PREVIEW_CHARS;
+  const preview = full.slice(0, cut).replace(/[\s.,;:]+$/, "");
+  return `<div class="msg-body collapsible collapsed">` +
+    `<span class="msg-preview">${linkify(preview)}…</span>` +
+    `<span class="msg-full">${linkify(full)}</span></div>` +
+    `<button type="button" class="msg-more" aria-expanded="false">Show more</button>`;
+};
+messagesEl.addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".msg-more");
+  if (!btn) return;
+  const body = btn.previousElementSibling;
+  const open = body.classList.toggle("collapsed") === false;
+  btn.textContent = open ? "Show less" : "Show more";
+  btn.setAttribute("aria-expanded", String(open));
+});
+
 const attachmentsHtml = (entry) => {
   const atts = Array.isArray(entry.attachments) ? entry.attachments : [];
   if (!atts.length) return "";
@@ -49,7 +73,7 @@ const messageHtml = (entry) => {
       <span class="time">#${esc(entry.seq)} · ${esc(fmtTime(entry.timestamp))}</span>
       <span class="receipt sent" title="Sent">✓</span>
     </div>
-    <div class="msg-body">${linkify(entry.message)}</div>
+    ${messageBodyHtml(entry.message)}
     ${attachmentsHtml(entry)}
     ${detailsStr}
   </div>`;

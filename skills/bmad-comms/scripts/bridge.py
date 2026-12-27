@@ -18,6 +18,7 @@ import argparse
 import base64
 import binascii
 import fcntl
+import hmac
 import json
 import os
 import re
@@ -27,6 +28,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -254,6 +256,20 @@ class BridgeLock:
             self._fh.close()
 
 
+def may_direct_agents(sender: str) -> bool:
+    """Who may kick or spawn (BC-060): the user, orchestrator and sys-admin,
+    or any agent that is in this chat right now (not kicked and not offline).
+    Agents kick or spawn only when the user or the orchestrator asks them to.
+    """
+    if sender in KICK_SENDERS:
+        return True
+    try:
+        entry = read_state().get("agents", {}).get(sender)
+    except (OSError, ValueError):
+        return False
+    return isinstance(entry, dict) and entry.get("status") not in ("kicked", "offline", None)
+
+
 def read_state() -> dict:
     try:
         with open(STATE_FILE, encoding="utf-8") as fh:
@@ -464,9 +480,9 @@ def record_message(
     validate_role(sender, allow_user=True)
     normalized_recipient = validate_recipient(recipient)
     if status in KICK_STATUSES:
-        if sender not in KICK_SENDERS:
+        if not may_direct_agents(sender):
             raise ValueError(
-                "only orchestrator, sys-admin, or user can send a kick/disconnect"
+                "only the user or an agent that is in this chat can send a kick/disconnect"
             )
         kick_targets = recipient_list(normalized_recipient)
         if not kick_targets or any(
@@ -748,6 +764,9 @@ def cmd_join(args: argparse.Namespace) -> int:
             "last_seq": seq,
             "color": prev.get("color") or pick_agent_color(role, agents),
         }
+        cli_now = current_agent_cli() or prev.get("cli")
+        if cli_now:
+            agents[role]["cli"] = cli_now  # BC-063: claude or cursor
         agents[role].pop("kicked_at", None)
         agents[role].pop("kicked_by", None)
         verb = "resumed listening" if resumed else "joined"
@@ -776,6 +795,11 @@ def cmd_join(args: argparse.Namespace) -> int:
         log_append(record)
         write_last_seq(role, seq)
         print(json.dumps(record, indent=2))
+    # BC-060: remember the iTerm tab this agent runs in, so a kick can close
+    # it even when the owner started the agent by hand.
+    session_id, cli = current_iterm_session(), current_agent_cli()
+    if session_id and cli:
+        remember_iterm_session(role, session_id, cli)
     return 0
 
 
@@ -955,6 +979,38 @@ def cmd_clean(args: argparse.Namespace) -> int:
 # --- BC-050: swap heads (spawn a fresh agent in a new terminal) -------------
 
 TERMINAL_APPS = ("terminal", "iterm")
+AGENT_CLIS = ("claude", "cursor")  # BC-059: Claude Code or the Cursor CLI agent
+# BC-063: `--cli auto` picks by kind: testers run in Cursor, developers in
+# Claude Code, and every other kind goes to whichever CLI runs fewer agents in
+# this chat right now (ties go to Claude).
+CLI_BY_KIND = {"tester": "cursor", "fixer": "claude"}
+
+
+def running_agents_by_cli(state: dict | None = None) -> dict:
+    agents = (state or read_state()).get("agents", {})
+    counts = {cli: 0 for cli in AGENT_CLIS}
+    for entry in agents.values():
+        if isinstance(entry, dict) and entry.get("cli") in counts and entry.get("status") in ("listening", "active", "idle"):
+            counts[entry["cli"]] += 1
+    return counts
+
+
+def choose_cli(kind: str) -> tuple[str, str]:
+    """Pick claude or cursor for a new agent. Returns (cli, reason)."""
+    has_cursor = bool(cursor_agent_binary())
+    has_claude = bool(shutil.which("claude"))
+    preferred = CLI_BY_KIND.get(kind)
+    if preferred == "cursor" and has_cursor:
+        return "cursor", "testers run in the Cursor CLI"
+    if preferred == "claude" and has_claude:
+        return "claude", "developers run in Claude Code"
+    if not has_cursor:
+        return "claude", "the Cursor CLI is not installed"
+    if not has_claude:
+        return "cursor", "Claude Code is not installed"
+    counts = running_agents_by_cli()
+    cli = "cursor" if counts["cursor"] < counts["claude"] else "claude"
+    return cli, f"balanced: {counts['claude']} Claude and {counts['cursor']} Cursor agents running"
 ITERM_WINDOW_MODES = ("chat", "new")
 # BC-054: the iTerm window that holds this chat's agents, one tab per agent.
 ITERM_WINDOW_FILE = os.path.join(BASE_DIR, ".iterm_window")
@@ -964,6 +1020,25 @@ ITERM_SESSIONS_FILE = os.path.join(BASE_DIR, ".iterm_sessions.json")
 
 def default_terminal() -> str:
     return "iterm" if os.path.isdir("/Applications/iTerm.app") else "terminal"
+
+
+def current_iterm_session() -> str:
+    """The unique id of the iTerm session this process runs in, or ''."""
+    value = os.environ.get("ITERM_SESSION_ID", "").strip()
+    return value.split(":", 1)[1] if ":" in value else value
+
+
+def current_agent_cli() -> str | None:
+    """Which agent CLI started this process: claude, cursor, or None."""
+    if os.environ.get("CLAUDECODE") == "1":
+        return "claude"
+    if os.environ.get("CURSOR_AGENT") == "1":
+        return "cursor"
+    return None
+
+
+def cursor_agent_binary() -> str | None:
+    return shutil.which("agent") or shutil.which("cursor-agent")
 
 
 def read_iterm_window() -> int:
@@ -987,11 +1062,14 @@ def build_spawn(
     permission_mode: str | None = None,
     handover: str | None = None,
     iterm_window: str = "chat",
+    cli: str = "claude",
+    caller_session: str | None = None,
 ) -> dict:
-    """Build the shell command and AppleScript that start a new Claude agent.
+    """Build the shell command and AppleScript that start a new agent.
 
-    The new session gets `/bmad-comms ...` as its first prompt, so it joins
-    this bridge by itself (and reads the handover file when one is given).
+    `cli` is claude (Claude Code) or cursor (the Cursor CLI `agent`, BC-059).
+    The new session's first prompt runs bmad-comms, so it joins this bridge
+    by itself (and reads the handover file when one is given).
     """
     kind = validate_role(kind, allow_user=False)
     participant = validate_role(participant, allow_user=False)
@@ -999,41 +1077,68 @@ def build_spawn(
         raise ValueError(f"--terminal must be one of {', '.join(TERMINAL_APPS)}")
     if iterm_window not in ITERM_WINDOW_MODES:
         raise ValueError(f"--iterm-window must be one of {', '.join(ITERM_WINDOW_MODES)}")
-    claude = shutil.which("claude")
-    if not claude:
-        raise ValueError("the claude CLI is not on PATH")
+    if cli not in AGENT_CLIS:
+        raise ValueError(f"--cli must be one of {', '.join(AGENT_CLIS)}")
+    if cli == "claude":
+        binary = shutil.which("claude")
+        if not binary:
+            raise ValueError("the claude CLI is not on PATH")
+    else:
+        binary = cursor_agent_binary()
+        if not binary:
+            raise ValueError("the Cursor CLI (agent or cursor-agent) is not on PATH")
+        if permission_mode:
+            raise ValueError("--permission-mode is for --cli claude only")
     if not os.path.isdir(workspace):
         raise ValueError(f"workspace {workspace!r} is not a directory")
     role_arg = kind if kind in KIND_ROLES else f"--role {kind}"
-    prompt = (
-        f"/bmad-comms {role_arg} --id {participant} --name \"{name}\" "
-        f"--bridge-dir {BASE_DIR}"
-    )
+    skill_args = f"{role_arg} --id {participant} --name \"{name}\" --bridge-dir {BASE_DIR}"
     if participant != kind:
-        prompt += f" --kind {kind}"
+        skill_args += f" --kind {kind}"
+    if cli == "claude":
+        prompt = f"/bmad-comms {skill_args}"
+    else:
+        # The Cursor CLI has the skill but not the /bmad-comms command.
+        prompt = f"Use the bmad-comms skill to join this chat with these arguments: {skill_args}."
     if handover:
         prompt += (
             f" After joining, read the handover at {handover} and continue that work."
             " It replaces the agent that worked before you."
         )
-    parts = [claude, "-n", name]
-    if permission_mode:
-        parts += ["--permission-mode", permission_mode]
+    if cli == "claude":
+        parts = [binary, "-n", name]
+        if permission_mode:
+            parts += ["--permission-mode", permission_mode]
+    else:
+        parts = [binary]
     parts.append(prompt)
-    # `exec` so the tab or window closes when the Claude session ends (BC-055).
+    # `exec` so the tab or window closes when the agent session ends (BC-055).
     shell = f"cd {shlex.quote(workspace)} && exec " + " ".join(shlex.quote(p) for p in parts)
     window_id = 0
     if terminal == "iterm":
-        # BC-054: open a tab in this chat's iTerm window; make that window if
-        # it is gone (or with --iterm-window new). The script returns the
-        # window id, which run_spawn saves for the next agent.
+        # BC-054/059: open a tab in the window of the agent that runs spawn
+        # (when it runs in iTerm), else in this chat's remembered window; make
+        # a window if neither exists (or with --iterm-window new). The script
+        # returns the window id, which run_spawn saves for the next agent.
         window_id = read_iterm_window() if iterm_window == "chat" else 0
+        caller = (caller_session if caller_session is not None else current_iterm_session())
+        caller = caller if iterm_window == "chat" else ""
         script = (
             'tell application "iTerm"\n'
             "  activate\n"
             f"  set targetId to {window_id}\n"
+            f"  set callerId to {_applescript_string(caller)}\n"
             "  set targetWindow to missing value\n"
-            "  if targetId is not 0 then\n"
+            '  if callerId is not "" then\n'
+            "    repeat with w in windows\n"
+            "      repeat with t in tabs of w\n"
+            "        repeat with s in sessions of t\n"
+            "          if unique id of s is callerId then set targetWindow to w\n"
+            "        end repeat\n"
+            "      end repeat\n"
+            "    end repeat\n"
+            "  end if\n"
+            "  if targetWindow is missing value and targetId is not 0 then\n"
             "    repeat with w in windows\n"
             "      if id of w is targetId then set targetWindow to w\n"
             "    end repeat\n"
@@ -1061,7 +1166,7 @@ def build_spawn(
         )
     return {
         "participant": participant, "kind": kind, "name": name, "terminal": terminal,
-        "iterm_window": iterm_window if terminal == "iterm" else None,
+        "cli": cli, "iterm_window": iterm_window if terminal == "iterm" else None,
         "reuses_window": bool(window_id), "shell": shell, "applescript": script,
     }
 
@@ -1079,18 +1184,34 @@ def run_spawn(plan: dict) -> None:
         with open(ITERM_WINDOW_FILE, "w", encoding="utf-8") as fh:
             fh.write(window_id + "\n")
     if session_id:
-        sessions = read_iterm_sessions()
-        sessions[plan["participant"]] = session_id
-        _write_iterm_sessions(sessions)
+        remember_iterm_session(plan["participant"], session_id, plan.get("cli") or "claude")
 
 
 def read_iterm_sessions() -> dict:
+    """participant id -> {"session": iTerm unique id, "cli": claude|cursor}."""
     try:
         with open(ITERM_SESSIONS_FILE, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, json.JSONDecodeError):
         return {}
-    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(data, dict) else {}
+    out = {}
+    for k, v in (data.items() if isinstance(data, dict) else []):
+        if isinstance(v, str):  # BC-055 format: spawned Claude sessions only
+            v = {"session": v, "cli": "claude"}
+        if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("session"), str):
+            out[k] = {"session": v["session"], "cli": v.get("cli") if v.get("cli") in AGENT_CLIS else "claude"}
+    return out
+
+
+def remember_iterm_session(participant: str, session_id: str, cli: str) -> None:
+    try:
+        sessions = read_iterm_sessions()
+        # One tab holds one agent: drop any other participant mapped to it.
+        sessions = {k: v for k, v in sessions.items() if v["session"] != session_id}
+        sessions[participant] = {"session": session_id, "cli": cli}
+        _write_iterm_sessions(sessions)
+    except OSError:
+        pass
 
 
 def _write_iterm_sessions(sessions: dict) -> None:
@@ -1102,43 +1223,110 @@ def _write_iterm_sessions(sessions: dict) -> None:
 
 
 def close_agent_tabs(participants, delay: int = 15) -> list[str]:
-    """Close the iTerm tabs of spawned agents that were kicked or cleared (BC-055).
+    """Close the iTerm tabs of agents that were kicked, cleared or replaced.
 
-    Types `/exit` into the agent's Claude session after `delay` seconds, so
-    the agent can first run `leave`; because the tab runs `exec claude`, the
-    tab closes when Claude quits. If the agent is mid-turn, Claude queues the
-    command until the turn ends. Runs in the background and never raises.
-    Only agents started by `spawn` (recorded in .iterm_sessions.json) are
-    affected.
+    BC-055 closed only tabs that `spawn` opened; BC-060 also closes tabs of
+    agents the owner started by hand, because `join` records the iTerm session
+    of any Claude Code or Cursor CLI agent. A detached worker
+    (`bridge.py close-tabs`) waits `delay` seconds so the agent can `leave`,
+    presses Esc (which stops a running turn and declines, never approves, an
+    open prompt), quits the agent (`/exit` for Claude, Ctrl+D twice for
+    Cursor), and when only the shell is left in the tab types `exit`, which
+    closes it. Never raises.
     """
     try:
         sessions = read_iterm_sessions()
-        targets = [(p, sessions[p]) for p in participants if p in sessions]
+        targets = {p: sessions[p] for p in participants if p in sessions}
         if not targets:
             return []
-        for pid, _ in targets:
+        for pid in targets:
             sessions.pop(pid, None)
         _write_iterm_sessions(sessions)
-        lines = ['tell application "iTerm"', f"  delay {int(delay)}"]
-        for _, sid in targets:
-            lines += [
-                "  repeat with w in windows",
-                "    repeat with t in tabs of w",
-                "      repeat with s in sessions of t",
-                f"        if unique id of s is {_applescript_string(sid)} then tell s to write text \"/exit\"",
-                "      end repeat",
-                "    end repeat",
-                "  end repeat",
-            ]
-        lines.append("end tell")
         subprocess.Popen(
-            ["osascript", "-e", "\n".join(lines)],
+            [sys.executable, os.path.abspath(__file__), "close-tabs",
+             "--delay", str(int(delay)), "--targets", json.dumps(targets)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        return [p for p, _ in targets]
+        return list(targets)
     except (OSError, ValueError):
         return []
+
+
+SHELL_NAMES = {"zsh", "bash", "sh", "fish", "login", "tcsh", "csh", "ksh", "dash"}
+
+
+def _iterm(script: str, timeout: int = 20) -> str:
+    try:
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (r.stdout or "").strip() if r.returncode == 0 else ""
+
+
+def _session_block(session_id: str, body: str) -> str:
+    return (
+        'tell application "iTerm"\n'
+        "  repeat with w in windows\n"
+        "    repeat with t in tabs of w\n"
+        "      repeat with s in sessions of t\n"
+        f"        if unique id of s is {_applescript_string(session_id)} then\n"
+        f"          {body}\n"
+        "        end if\n"
+        "      end repeat\n"
+        "    end repeat\n"
+        "  end repeat\n"
+        '  return ""\n'
+        "end tell"
+    )
+
+
+def _tty_programs(tty: str) -> list[str]:
+    try:
+        out = subprocess.run(["ps", "-o", "comm=", "-t", os.path.basename(tty)],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ["?"]
+    return [os.path.basename(line.strip()).lstrip("-") for line in out.splitlines() if line.strip()]
+
+
+def close_tab_now(session_id: str, cli: str, wait_for_quit: int = 120) -> str:
+    """Quit the agent in one iTerm session and close the tab. Returns what happened."""
+    tty = _iterm(_session_block(session_id, "return tty of s"))
+    if not tty:
+        return "tab already closed"
+    quit_keys = (
+        'tell s to write text "/exit"' if cli == "claude" else
+        "tell s to write text (character id 4) newline NO\n          delay 0.5\n"
+        "          tell s to write text (character id 4) newline NO"
+    )
+    _iterm(_session_block(
+        session_id,
+        "tell s to write text (character id 27) newline NO\n          delay 1\n          " + quit_keys,
+    ))
+    deadline = time.time() + wait_for_quit
+    while time.time() < deadline:
+        time.sleep(2)
+        if not _iterm(_session_block(session_id, "return tty of s")):
+            return "closed"
+        programs = _tty_programs(tty)
+        if programs and all(p in SHELL_NAMES for p in programs):
+            # Only the shell is left (the agent was started by hand): close it.
+            _iterm(_session_block(session_id, 'tell s to write text "exit"'))
+            return "closed (shell exited)"
+    return "agent still running; tab left open"
+
+
+def cmd_close_tabs(args: argparse.Namespace) -> int:
+    try:
+        targets = json.loads(args.targets)
+    except json.JSONDecodeError:
+        return 2
+    time.sleep(max(0, args.delay))
+    for pid, info in (targets.items() if isinstance(targets, dict) else []):
+        if isinstance(info, dict) and isinstance(info.get("session"), str):
+            print(f"{pid}: {close_tab_now(info['session'], info.get('cli') or 'claude')}", flush=True)
+    return 0
 
 
 def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover: str | None) -> dict:
@@ -1152,15 +1340,18 @@ def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover:
         permission_mode=args.permission_mode,
         handover=handover,
         iterm_window=args.iterm_window,
+        cli=args.cli if args.cli != "auto" else choose_cli(kind)[0],
     )
 
 
 def cmd_spawn(args: argparse.Namespace) -> int:
     """Open a new terminal running a fresh Claude agent that joins this chat."""
     try:
-        if args.sender not in KICK_SENDERS:
-            raise ValueError("only orchestrator, sys-admin, or user can spawn agents")
+        if not may_direct_agents(args.sender):
+            raise ValueError("only the user or an agent that is in this chat can spawn agents")
         kind = args.kind or participant_kind(args.participant)
+        if args.cli == "auto":
+            args.cli, args.cli_reason = choose_cli(kind)
         plan = _spawn_args(args, args.participant, kind, args.handover)
         if args.dry_run:
             print(json.dumps({"dry_run": True, **plan}, indent=2))
@@ -1168,8 +1359,10 @@ def cmd_spawn(args: argparse.Namespace) -> int:
         run_spawn(plan)
         record_message(
             args.sender, "all", "update",
-            f"Started {plan['name']} as {plan['participant']} in a new terminal. It will join shortly.",
+            f"Started {plan['name']} as {plan['participant']} in a new terminal"
+            f"{' with the Cursor CLI' if args.cli == 'cursor' else ''}. It will join shortly.",
             details={"spawned": plan["participant"], "kind": kind, "terminal": args.terminal,
+                     "cli": args.cli, "cli_reason": getattr(args, "cli_reason", None),
                      "handover": args.handover},
         )
     except (ValueError, subprocess.SubprocessError) as exc:
@@ -1197,6 +1390,8 @@ def cmd_swap(args: argparse.Namespace) -> int:
         entry = agents[old] if isinstance(agents[old], dict) else {}
         kind = args.kind or entry.get("kind") or participant_kind(old)
         new_id = validate_role(args.new_id or old, allow_user=False)
+        if args.cli == "auto":
+            args.cli, args.cli_reason = choose_cli(kind)
         self_swap = old == args.sender
         base = os.path.realpath(BASE_DIR)
         handover_text = None
@@ -1249,6 +1444,127 @@ def cmd_swap(args: argparse.Namespace) -> int:
         print(str(exc), file=sys.stderr)
         return 2
     print(json.dumps({"swapped": old, "new": new_id, "steps": steps}, indent=2))
+    return 0
+
+
+def write_auto_handover(target: str, sender: str, reason: str, limit: int = 8) -> str | None:
+    """Write artifacts/<target>/HANDOVER.md from the chat log when the agent
+    left no handover there (BC-060). Returns its path relative to the bridge
+    dir, or None when one already existed."""
+    folder = os.path.join(BASE_DIR, "artifacts", target)
+    path = os.path.join(folder, "HANDOVER.md")
+    if os.path.exists(path):
+        return None
+    entries = read_log()
+    sent = [e for e in entries if e.get("from") == target and e.get("status") not in ("join", "leave", "idle")]
+    received = [e for e in entries if target in recipient_list(e.get("to")) and e.get("from") != target
+                and e.get("status") not in KICK_STATUSES]
+
+    def fmt(e: dict) -> str:
+        text = str(e.get("message") or "").strip()
+        if len(text) > 1500:
+            text = text[:1500] + " ..."
+        return f"- #{e.get('seq')} {e.get('from')} -> {e.get('to')} ({e.get('status')}): {text}"
+
+    lines = [
+        f"# Handover for {target} (written by the bridge at kick)",
+        "",
+        f"{target} was kicked by {sender} at {now_iso()}." + (f" Reason: {reason}" if reason else ""),
+        "It left no handover of its own, so this one is built from the chat log.",
+        "Read the messages below, then check the chat log and git status before you continue its work.",
+        "",
+        f"## Last messages it sent ({min(limit, len(sent))} of {len(sent)})",
+        *(fmt(e) for e in sent[-limit:]),
+        "",
+        f"## Last messages sent to it ({min(limit, len(received))} of {len(received)})",
+        *(fmt(e) for e in received[-limit:]),
+        "",
+    ]
+    os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+    return os.path.relpath(path, BASE_DIR)
+
+
+def cmd_kick(args: argparse.Namespace) -> int:
+    """Kick another agent yourself (BC-060): disconnect it, write a handover
+    from the chat log if it left none, and close its iTerm tab."""
+    try:
+        target = validate_role(args.participant, allow_user=False)
+        if target == args.sender:
+            raise ValueError("to leave yourself, write your handover and run: bridge.py leave --as <you>")
+        agents = read_state().get("agents", {})
+        if target not in agents:
+            raise ValueError(f"{target!r} is not a participant (participants: {', '.join(sorted(agents)) or 'none'})")
+        had_tab = target in read_iterm_sessions()
+        handover = None if args.no_handover else write_auto_handover(target, args.sender, args.reason or "")
+        existing = os.path.join("artifacts", target, "HANDOVER.md")
+        record = record_message(
+            args.sender, target, "kick",
+            f"Kicked by {args.sender}." + (f" {args.reason}" if args.reason else "") + " Stop listening.",
+            details={"kick": True, "handover": handover or (existing if os.path.exists(os.path.join(BASE_DIR, existing)) else None)},
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps({"kicked": target, "seq": record["seq"],
+                      "handover": record["details"]["handover"],
+                      "tab": "closes in about 15 seconds" if had_tab else "no iTerm tab recorded for it"}, indent=2))
+    return 0
+
+
+def claude_tokens_today() -> dict | None:
+    """Sum today's Claude Code token use from its local transcripts
+    (~/.claude/projects/**/*.jsonl, files changed today). Counts only; never
+    reads or prints message text beyond the usage numbers."""
+    root = os.path.expanduser("~/.claude/projects")
+    if not os.path.isdir(root):
+        return None
+    today = datetime.now(timezone.utc).astimezone().date()
+    start = datetime.combine(today, datetime.min.time()).timestamp()
+    totals = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "messages": 0}
+    for dirpath, _, files in os.walk(root):
+        for name in files:
+            path = os.path.join(dirpath, name)
+            if not name.endswith(".jsonl") or os.path.getmtime(path) < start:
+                continue
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"usage"' not in line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                        ts = datetime.fromisoformat(str(rec.get("timestamp", "")).replace("Z", "+00:00"))
+                    except (ValueError, TypeError):
+                        continue
+                    msg = rec.get("message")
+                    usage = msg.get("usage") if isinstance(msg, dict) else None
+                    if not isinstance(usage, dict) or ts.astimezone().date() != today:
+                        continue
+                    totals["input"] += int(usage.get("input_tokens") or 0)
+                    totals["output"] += int(usage.get("output_tokens") or 0)
+                    totals["cache_read"] += int(usage.get("cache_read_input_tokens") or 0)
+                    totals["cache_write"] += int(usage.get("cache_creation_input_tokens") or 0)
+                    totals["messages"] += 1
+    return totals
+
+
+def cmd_usage(args: argparse.Namespace) -> int:
+    """BC-063: what can be measured about each agent CLI, for balancing spawns."""
+    state = read_state()
+    counts = running_agents_by_cli(state)
+    by_cli = {cli: [] for cli in AGENT_CLIS}
+    for pid, entry in state.get("agents", {}).items():
+        if isinstance(entry, dict) and entry.get("cli") in by_cli and entry.get("status") in ("listening", "active", "idle"):
+            by_cli[entry["cli"]].append(pid)
+    out = {
+        "agents_running": {cli: {"count": counts[cli], "ids": by_cli[cli]} for cli in AGENT_CLIS},
+        "claude_tokens_today": claude_tokens_today(),
+        "cursor_tokens_today": None,
+        "balance": "Neither CLI reports a balance or spend. Check claude.ai (Settings > Usage) and cursor.com/dashboard.",
+        "next_auto_pick": {kind: choose_cli(kind)[0] for kind in ("tester", "fixer", "orchestrator", "sys-admin")},
+    }
+    print(json.dumps(out, indent=2))
     return 0
 
 
@@ -1621,6 +1937,40 @@ def transcribe_audio(mime: str, raw: bytes) -> str:
     return text.strip()
 
 
+# --- BC-056: remote access (Tailscale) and request guard ---------------------
+
+ACCESS_TOKEN_FILE = os.path.join(BASE_DIR, ".access_token")
+TOKEN_COOKIE = "bmad_comms_token"
+LOCAL_HOSTNAMES = ("127.0.0.1", "localhost", "::1")
+
+
+def read_access_token() -> str:
+    try:
+        with open(ACCESS_TOKEN_FILE, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def ensure_access_token(rotate: bool = False) -> str:
+    token = "" if rotate else read_access_token()
+    if not token:
+        token = secrets.token_urlsafe(16)
+        tmp = f"{ACCESS_TOKEN_FILE}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(token + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, ACCESS_TOKEN_FILE)
+    return token
+
+
+def _host_name(host_header: str) -> str:
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     class Handler(BaseHTTPRequestHandler):
         server_version = "bmad-comms"
@@ -1629,9 +1979,96 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return
 
         def _cors(self):
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            # BC-056: no wildcard CORS. Only a comms.html opened as a file
+            # (Origin "null") on this Mac may call the API cross-origin.
+            if self.headers.get("Origin") == "null" and self._loopback_client():
+                self.send_header("Access-Control-Allow-Origin", "null")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+
+        def _loopback_client(self) -> bool:
+            ip = str(self.client_address[0])
+            return ip in ("127.0.0.1", "::1") or ip.startswith("::ffff:127.")
+
+        def _token_from_request(self, parsed) -> tuple[str, bool]:
+            q = parse_qs(parsed.query).get("token", [""])[0]
+            if q:
+                return q, True
+            auth = self.headers.get("Authorization") or ""
+            if auth.startswith("Bearer "):
+                return auth[7:].strip(), False
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                name, _, value = part.strip().partition("=")
+                if name == TOKEN_COOKIE:
+                    return value, False
+            return "", False
+
+        def _deny(self, code: int, message: str):
+            body = (
+                "<!DOCTYPE html><meta name=viewport content='width=device-width'>"
+                f"<title>bmad-comms</title><p style='font:16px system-ui;margin:2em'>{message}</p>"
+            ).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _guard(self, parsed) -> bool:
+            """Allow this Mac's own page, or another device that has the token.
+
+            Rejects requests that another website's page makes (Origin
+            mismatch) and DNS-rebinding requests (a non-local Host header
+            without the token). Returns False after sending the refusal.
+            """
+            host = self.headers.get("Host") or ""
+            origin = self.headers.get("Origin")
+            # BC-064: `tailscale serve` (https) proxies from this Mac, so the
+            # client looks local; its forwarding headers mark it as remote,
+            # and the public host it was asked for may be X-Forwarded-Host.
+            forwarded = any(self.headers.get(h) for h in (
+                "X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "Tailscale-User-Login"))
+            hosts = {host.lower()}
+            if forwarded and self.headers.get("X-Forwarded-Host"):
+                hosts.add(self.headers.get("X-Forwarded-Host").split(",")[0].strip().lower())
+            if origin and origin != "null" and urlparse(origin).netloc.lower() not in hosts:
+                self._deny(403, "Requests from other websites are refused.")
+                return False
+            if origin == "null" and not self._loopback_client():
+                self._deny(403, "Refused.")
+                return False
+            if self._loopback_client() and not forwarded and _host_name(host) in LOCAL_HOSTNAMES:
+                return True
+            expected = read_access_token()
+            given, from_query = self._token_from_request(parsed)
+            if not expected or not given or not hmac.compare_digest(given, expected):
+                reason = "no token on server" if not expected else (
+                    "no token or cookie sent" if not given else "wrong token")
+                print(
+                    f"{now_iso()} refused {self.command} {parsed.path} from "
+                    f"{self.client_address[0]} (Host {host!r}): {reason}",
+                    file=sys.stderr, flush=True,
+                )
+                self._deny(
+                    403,
+                    "This chat needs its access link. On the Mac, run "
+                    "<code>bridge.py remote --show</code> and open the link it prints.",
+                )
+                return False
+            if from_query and self.command == "GET":
+                # Keep the token in a cookie and drop it from the address bar.
+                self.send_response(303)
+                self.send_header(
+                    "Set-Cookie",
+                    f"{TOKEN_COOKIE}={given}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+                    + ("; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""),
+                )
+                self.send_header("Location", parsed.path or "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            return True
 
         def _json(self, payload, code=200):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1659,12 +2096,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
             self.wfile.write(body)
 
         def do_OPTIONS(self):
+            if not self._guard(urlparse(self.path)):
+                return
             self.send_response(204)
             self._cors()
             self.end_headers()
 
         def do_GET(self):
             parsed = urlparse(self.path)
+            if not self._guard(parsed):
+                return
             if parsed.path in ("/", "/index.html", "/comms.html"):
                 self._html()
                 return
@@ -1745,6 +2186,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         def do_POST(self):
             parsed = urlparse(self.path)
+            if not self._guard(parsed):
+                return
             if parsed.path == "/api/attach":
                 payload, err = self._read_json(MAX_ATTACH_BODY_BYTES)
                 if err:
@@ -1857,6 +2300,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"Failed to bind {args.host}:{args.port}: {exc}", file=sys.stderr)
         return 2
+    # BC-056: extra listeners, e.g. this Mac's Tailscale address. Requests
+    # that reach them need the access token (see _guard).
+    extra = []
+    for host in args.also_host or []:
+        try:
+            extra_httpd = ThreadingHTTPServer((host, httpd.server_port), Handler)
+        except OSError as exc:
+            print(f"Failed to bind {host}:{httpd.server_port}: {exc}", file=sys.stderr)
+            continue
+        threading.Thread(target=extra_httpd.serve_forever, daemon=True).start()
+        extra.append(extra_httpd)
+        print(f"bmad-comms server also on http://{host}:{httpd.server_port}", flush=True)
     print(
         f"bmad-comms server: http://{args.host}:{httpd.server_port} "
         f"(bridge_dir={BASE_DIR})",
@@ -1868,6 +2323,44 @@ def cmd_serve(args: argparse.Namespace) -> int:
         pass
     finally:
         httpd.server_close()
+        for extra_httpd in extra:
+            extra_httpd.server_close()
+    return 0
+
+
+def cmd_remote(args: argparse.Namespace) -> int:
+    """Show the remote access link, copy it, or rotate its token (BC-056)."""
+    try:
+        with open(os.path.join(BASE_DIR, ".remote_access"), encoding="utf-8") as fh:
+            remote = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        print(
+            "Remote access is off. Turn it on with: python3 <skill>/scripts/setup_comms.py "
+            f"--bridge-dir {BASE_DIR} --workspace <workspace> --session <session> --remote tailscale",
+            file=sys.stderr,
+        )
+        return 2
+    token = ensure_access_token(rotate=args.rotate)
+    port = remote.get("port")
+    # The IP link works even when a phone does not use Tailscale's MagicDNS.
+    ip_link = f"http://{remote.get('ip')}:{port}/?token={token}"
+    name_link = f"http://{remote['dns']}:{port}/?token={token}" if remote.get("dns") else ""
+    # BC-064: with https on, the https link comes first (recording needs it).
+    https_link = (f"https://{remote['dns']}/?token={token}"
+                  if remote.get("mode") == "tailscale-https" and remote.get("dns") else "")
+    if args.copy:
+        first = https_link or ip_link
+        subprocess.run(["pbcopy"], input=first, text=True, check=False)
+        print(f"Copied the {'https' if https_link else 'IP'} link to the clipboard "
+              "(Universal Clipboard can paste it on your iPhone).")
+    if args.show or not args.copy:
+        if https_link:
+            print(https_link)
+        print(ip_link)
+        if name_link:
+            print(name_link)
+    if args.rotate:
+        print("New token: links and phones that used the old one must open the new link.")
     return 0
 
 
@@ -1959,9 +2452,12 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Default: iterm when installed, else terminal")
         p.add_argument("--iterm-window", default="chat", choices=ITERM_WINDOW_MODES,
                        help="iTerm: chat = a new tab in this chat's window (default); new = a new window")
+        p.add_argument("--cli", default="auto", choices=("auto",) + AGENT_CLIS,
+                       help="auto (default): testers in Cursor, developers in Claude, others balanced; "
+                            "claude = Claude Code; cursor = the Cursor CLI agent")
         p.add_argument("--permission-mode", default=None, help="Passed to claude --permission-mode")
         p.add_argument("--from", dest="sender", default="orchestrator",
-                       help="Who does it: orchestrator, sys-admin, or user")
+                       help="Who does it: you (any agent in this chat, when the user asks), or user")
         p.add_argument("--dry-run", action="store_true", help="Print the plan; change nothing")
 
     p_spawn = sub.add_parser("spawn", help="Open a new terminal with a fresh Claude agent that joins this chat")
@@ -1978,6 +2474,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_swap.add_argument("--clean", action="store_true", help="Delete artifacts/<old>/ after keeping the handover")
     add_spawn_options(p_swap)
     p_swap.set_defaults(func=cmd_swap)
+
+    p_kick = sub.add_parser("kick", help="Kick another agent: disconnect it, keep a handover, close its tab")
+    p_kick.add_argument("participant", help="Participant id to kick")
+    p_kick.add_argument("--from", dest="sender", required=True, help="You (the agent doing the kick), or user")
+    p_kick.add_argument("--reason", default="", help="Why, shown in the chat")
+    p_kick.add_argument("--no-handover", action="store_true", help="Do not write artifacts/<id>/HANDOVER.md")
+    p_kick.set_defaults(func=cmd_kick)
+
+    p_usage = sub.add_parser("usage", help="Agents running per CLI, Claude tokens today, and the next --cli auto picks")
+    p_usage.set_defaults(func=cmd_usage)
+
+    p_close = sub.add_parser("close-tabs", help=argparse.SUPPRESS)
+    p_close.add_argument("--delay", type=int, default=15)
+    p_close.add_argument("--targets", required=True)
+    p_close.set_defaults(func=cmd_close_tabs)
 
     p_log = sub.add_parser("log", help="Print log entries as JSONL")
     p_log.add_argument("--tail", type=int, default=20)
@@ -2017,7 +2528,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve = sub.add_parser("serve", help="Serve the local chat UI and API (loopback)")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.add_argument("--also-host", action="append", default=[],
+                         help="Also listen on this address (needs the access token), e.g. a Tailscale IP")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_remote = sub.add_parser("remote", help="Show or copy the Tailscale link for other devices (contains a secret token)")
+    p_remote.add_argument("--show", action="store_true", help="Print the link (default)")
+    p_remote.add_argument("--copy", action="store_true", help="Copy the link to the clipboard")
+    p_remote.add_argument("--rotate", action="store_true", help="Make a new token; old links stop working")
+    p_remote.set_defaults(func=cmd_remote)
 
     return parser
 
