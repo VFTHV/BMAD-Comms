@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-061, BC-062, BC-065, BC-066
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-061, BC-062, BC-065, BC-066
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/comms/index.html`, `css/messages.css`, `js/03-recipients.js`, `js/06-messages.js`, `js/11-composer.js`, new `js/18-composer-memory.js`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Copy and Read aloud on messages, composer memory, safer swaps, no posing as the owner
+- **Body:** Each message has Copy and Read aloud buttons (device voice). The composer keeps To, Type and the unsent text across reloads. `swap` starts the new agent before it removes the old one. `--from user` on the command line needs `--owner`, and the page marks such messages "via terminal".
+
 ## 2026-12-27 — BC-064
 
 - **Date:** 2026-12-27
