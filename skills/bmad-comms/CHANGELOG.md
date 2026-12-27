@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-067
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-067
+- **Files:** `skills/bmad-comms/scripts/comms/js/02-format.js`, `js/06-messages.js`, `js/16-start.js`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Relative time on recent messages
+- **Body:** Messages under a minute old read "Just now", those up to 5 minutes old read "N min ago", and older ones show the clock time. Hovering shows the exact time.
+
 ## 2026-12-27 — BC-061, BC-062, BC-065, BC-066
 
 - **Date:** 2026-12-27

@@ -144,7 +144,7 @@ const messageHtml = (entry) => {
   const attrs = `data-seq="${esc(entry.seq)}" data-from="${esc(from)}" data-to="${esc(JSON.stringify(toParts))}" data-ts="${esc(entry.timestamp || "")}"`;
   if (isSystem) {
     return `<div class="msg system" ${attrs}>
-      <span>${esc(fmtTime(entry.timestamp))} · ${esc(entry.message)}</span>
+      <span>${messageTimeHtml(entry.timestamp)} · ${esc(entry.message)}</span>
     </div>`;
   }
   const toHtml = formatRecipientsHtml(entry.to);
@@ -158,7 +158,7 @@ const messageHtml = (entry) => {
       ${isUser && entry.via === "terminal" ? `<span class="via-terminal" title="Sent with --from user --owner from a command line, not typed on this page">via terminal</span>` : ""}
       <span class="to">→ ${toHtml}</span>
       <span class="badge status-${esc(entry.status)}">${esc(entry.status || "message")}</span>
-      <span class="time">#${esc(entry.seq)} · ${esc(fmtTime(entry.timestamp))}</span>
+      <span class="time">#${esc(entry.seq)} · ${messageTimeHtml(entry.timestamp)}</span>
       <span class="receipt sent" title="Sent">✓</span>
     </div>
     ${messageBodyHtml(entry.message)}
@@ -169,6 +169,18 @@ const messageHtml = (entry) => {
       <button type="button" class="msg-action" data-act="speak" aria-label="Read message aloud" title="Read aloud">${ICON_SPEAK}</button>
     </div>
   </div>`;
+};
+
+// Only messages still showing a relative time carry data-recent.
+const refreshMessageTimes = () => {
+  const now = Date.now();
+  messagesEl.querySelectorAll("time[data-recent]").forEach((el) => {
+    const iso = el.dataset.recent;
+    const recent = recentTime(iso, now);
+    const label = recent || fmtTime(iso);
+    if (el.textContent !== label) el.textContent = label;
+    if (!recent) delete el.dataset.recent;
+  });
 };
 
 const messageRecipientRoles = (from, toParts, state) => {
