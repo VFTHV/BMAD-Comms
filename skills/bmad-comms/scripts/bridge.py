@@ -951,6 +951,21 @@ def cmd_clean(args: argparse.Namespace) -> int:
 # --- BC-050: swap heads (spawn a fresh agent in a new terminal) -------------
 
 TERMINAL_APPS = ("terminal", "iterm")
+ITERM_WINDOW_MODES = ("chat", "new")
+# BC-054: the iTerm window that holds this chat's agents, one tab per agent.
+ITERM_WINDOW_FILE = os.path.join(BASE_DIR, ".iterm_window")
+
+
+def default_terminal() -> str:
+    return "iterm" if os.path.isdir("/Applications/iTerm.app") else "terminal"
+
+
+def read_iterm_window() -> int:
+    try:
+        with open(ITERM_WINDOW_FILE, encoding="utf-8") as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return 0
 
 
 def _applescript_string(text: str) -> str:
@@ -965,6 +980,7 @@ def build_spawn(
     terminal: str = "terminal",
     permission_mode: str | None = None,
     handover: str | None = None,
+    iterm_window: str = "chat",
 ) -> dict:
     """Build the shell command and AppleScript that start a new Claude agent.
 
@@ -975,6 +991,8 @@ def build_spawn(
     participant = validate_role(participant, allow_user=False)
     if terminal not in TERMINAL_APPS:
         raise ValueError(f"--terminal must be one of {', '.join(TERMINAL_APPS)}")
+    if iterm_window not in ITERM_WINDOW_MODES:
+        raise ValueError(f"--iterm-window must be one of {', '.join(ITERM_WINDOW_MODES)}")
     claude = shutil.which("claude")
     if not claude:
         raise ValueError("the claude CLI is not on PATH")
@@ -997,12 +1015,34 @@ def build_spawn(
         parts += ["--permission-mode", permission_mode]
     parts.append(prompt)
     shell = f"cd {shlex.quote(workspace)} && " + " ".join(shlex.quote(p) for p in parts)
+    window_id = 0
     if terminal == "iterm":
+        # BC-054: open a tab in this chat's iTerm window; make that window if
+        # it is gone (or with --iterm-window new). The script returns the
+        # window id, which run_spawn saves for the next agent.
+        window_id = read_iterm_window() if iterm_window == "chat" else 0
         script = (
             'tell application "iTerm"\n'
             "  activate\n"
-            "  set newWindow to (create window with default profile)\n"
-            f"  tell current session of newWindow to write text {_applescript_string(shell)}\n"
+            f"  set targetId to {window_id}\n"
+            "  set targetWindow to missing value\n"
+            "  if targetId is not 0 then\n"
+            "    repeat with w in windows\n"
+            "      if id of w is targetId then set targetWindow to w\n"
+            "    end repeat\n"
+            "  end if\n"
+            "  if targetWindow is missing value then\n"
+            "    set targetWindow to (create window with default profile)\n"
+            "    set newSession to current session of targetWindow\n"
+            "  else\n"
+            "    tell targetWindow to set newTab to (create tab with default profile)\n"
+            "    set newSession to current session of newTab\n"
+            "  end if\n"
+            "  tell newSession\n"
+            f"    try\n      set name to {_applescript_string(name)}\n    end try\n"
+            f"    write text {_applescript_string(shell)}\n"
+            "  end tell\n"
+            "  return id of targetWindow\n"
             "end tell"
         )
     else:
@@ -1012,7 +1052,11 @@ def build_spawn(
             f"  do script {_applescript_string(shell)}\n"
             "end tell"
         )
-    return {"participant": participant, "kind": kind, "name": name, "shell": shell, "applescript": script}
+    return {
+        "participant": participant, "kind": kind, "name": name, "terminal": terminal,
+        "iterm_window": iterm_window if terminal == "iterm" else None,
+        "reuses_window": bool(window_id), "shell": shell, "applescript": script,
+    }
 
 
 def run_spawn(plan: dict) -> None:
@@ -1021,6 +1065,11 @@ def run_spawn(plan: dict) -> None:
     )
     if result.returncode != 0:
         raise ValueError(f"osascript failed: {(result.stderr or result.stdout).strip()}")
+    if plan.get("terminal") == "iterm" and plan.get("iterm_window") == "chat":
+        out = (result.stdout or "").strip()
+        if out.isdigit():
+            with open(ITERM_WINDOW_FILE, "w", encoding="utf-8") as fh:
+                fh.write(out + "\n")
 
 
 def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover: str | None) -> dict:
@@ -1033,6 +1082,7 @@ def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover:
         terminal=args.terminal,
         permission_mode=args.permission_mode,
         handover=handover,
+        iterm_window=args.iterm_window,
     )
 
 
@@ -1836,7 +1886,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--name", default=None, help="Display name, e.g. 'Amelia (story 7.3)'")
         p.add_argument("--kind", default=None, help="Role kind (fixer, tester, orchestrator, sys-admin, ...)")
         p.add_argument("--workspace", default=None, help="Folder the new agent works in (default: cwd)")
-        p.add_argument("--terminal", default="terminal", choices=TERMINAL_APPS)
+        p.add_argument("--terminal", default=default_terminal(), choices=TERMINAL_APPS,
+                       help="Default: iterm when installed, else terminal")
+        p.add_argument("--iterm-window", default="chat", choices=ITERM_WINDOW_MODES,
+                       help="iTerm: chat = a new tab in this chat's window (default); new = a new window")
         p.add_argument("--permission-mode", default=None, help="Passed to claude --permission-mode")
         p.add_argument("--from", dest="sender", default="orchestrator",
                        help="Who does it: orchestrator, sys-admin, or user")
