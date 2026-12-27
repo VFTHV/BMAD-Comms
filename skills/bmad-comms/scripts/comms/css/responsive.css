@@ -1,0 +1,18 @@
+@media (max-width: 760px) {
+  main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .split-handle, .composer-handle { display: none; }
+  aside {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 10px;
+    align-items: center;
+  }
+  .sidebar-head { margin: 0; }
+  aside h2 { display: none; }
+  .sidebar-hint { display: none; }
+  #agents .agent { margin-bottom: 0; min-width: 150px; }
+  header .path { max-width: 100%; }
+}

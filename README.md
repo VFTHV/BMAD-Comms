@@ -11,7 +11,7 @@ The installable skill is `skills/bmad-comms/`:
 - `CHANGELOG.md` — technical history of skill and chat changes
 - `commands/bmad-comms.md` — global slash-command definition
 - `references/` — rendered `PROTOCOL.md` and `TESTER_PROMPT.md` templates
-- `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `comms.html`
+- `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, and `comms/` (chat UI source: `index.html`, `partials/`, `css/`, `js/`; built into one `comms.html` in each bridge dir)
 
 ## Source of truth
 

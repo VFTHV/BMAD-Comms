@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import ssl
 import sys
 import time
@@ -57,6 +58,8 @@ REPLACEABLE_KINDS = {"fixer", "tester"}
 URGENT_STATUSES = {"interrupt", "pause", "redirect", "kick", "disconnect"}
 # A `kick`/`disconnect` record asks the targeted agent to stop listening and leave.
 KICK_STATUSES = {"kick", "disconnect"}
+# Housekeeping records that never wake a listening agent.
+SILENT_STATUSES = {"heartbeat", "clear"}
 KICK_SENDERS = {"orchestrator", "sys-admin", "user"}
 # Per-participant color palette (assigned on join, persisted in state.json).
 # The HTML maps these hex values to theme-aware (light/dark) CSS variables by index.
@@ -168,25 +171,38 @@ def is_addressed_to(recipient, role: str) -> bool:
     return False
 
 
-def expand_kick_targets(targets: list[str], agents: dict) -> list[str]:
-    """Kick an exact participant id, or every live instance of that kind."""
-    expanded: list[str] = []
+def is_kick_addressed_to(recipient, role: str) -> bool:
+    """Kicks reach only the exact participant id, never a kind alias (BC-048)."""
+    return role in recipient_list(recipient)
+
+
+def resolve_kick_targets(targets: list[str], agents: dict) -> list[str]:
+    """Kick only exact participant ids (BC-048).
+
+    A kind alias such as `fixer` no longer fans out onto `fixer-3.3`: kicking an
+    old, already-kicked `fixer` card must never disconnect a different live
+    agent. An id that is not a participant is rejected with the ids that are.
+    """
+    resolved: list[str] = []
     for target in targets:
-        matches = [
-            pid
-            for pid, entry in agents.items()
-            if pid == target
-            or (
-                isinstance(entry, dict)
-                and (entry.get("kind") or participant_kind(pid)) == target
+        if target not in agents:
+            same_kind = sorted(
+                pid
+                for pid, entry in agents.items()
+                if (
+                    (entry.get("kind") if isinstance(entry, dict) else None)
+                    or participant_kind(pid)
+                )
+                == participant_kind(target)
             )
-            or participant_kind(pid) == target
-        ]
-        chosen = matches or [target]
-        for pid in chosen:
-            if pid not in expanded:
-                expanded.append(pid)
-    return expanded
+            hint = f"; {participant_kind(target)} participants: {', '.join(same_kind)}" if same_kind else ""
+            raise ValueError(
+                f"kick/disconnect target {target!r} is not a participant{hint}. "
+                "Use the exact participant id."
+            )
+        if target not in resolved:
+            resolved.append(target)
+    return resolved
 
 
 def role_color_index(role: str) -> int:
@@ -497,21 +513,13 @@ def record_message(
         if status in KICK_STATUSES:
             # Mark targets as kicked immediately (they leave the online roster
             # even if their listener is already gone); the record wakes them.
-            # A kind alias such as `fixer` also kicks `fixer-*` instances.
-            for target in expand_kick_targets(
+            # Only the exact participant id is kicked (BC-048).
+            for target in resolve_kick_targets(
                 recipient_list(normalized_recipient), agents
             ):
-                tentry = agents.get(target)
+                tentry = agents[target]
                 if not isinstance(tentry, dict):
-                    tentry = {
-                        "role": target,
-                        "kind": participant_kind(target),
-                        "name": target,
-                        "status": "kicked",
-                        "workspace": None,
-                        "joined_at": ts,
-                        "last_seq": 0,
-                    }
+                    tentry = {"role": target, "name": target, "joined_at": ts}
                 tentry.setdefault("kind", participant_kind(target))
                 tentry.setdefault("color", pick_agent_color(target, agents))
                 tentry["status"] = "kicked"
@@ -525,6 +533,97 @@ def record_message(
         # The sender has already processed its own message.
         write_last_seq(sender, seq)
         return record
+
+
+def clear_participant(sender: str, participant: str) -> dict:
+    """Remove a participant from the roster and delete its messages (BC-048).
+
+    Unlike kick (disconnect only; card and messages stay), clear removes the
+    participant's sidebar entry and every log record it sent, plus kick or
+    disconnect records aimed at exactly that id. A participant that is still
+    online is kicked first so its listener stops. Appends one silent `clear`
+    record so open chat pages drop the removed messages.
+    """
+    if sender not in KICK_SENDERS:
+        raise ValueError("only orchestrator, sys-admin, or user can clear a participant")
+    pid = validate_role(participant, allow_user=False)
+    with BridgeLock():
+        state = read_state()
+        agents = state.setdefault("agents", {})
+        if pid not in agents:
+            raise ValueError(f"{pid!r} is not a participant")
+        entry = agents.get(pid) if isinstance(agents.get(pid), dict) else {}
+        name = entry.get("name") or pid
+        ts = now_iso()
+        entries = read_log()
+        kicked_first = entry.get("status") in ("listening", "active")
+        if kicked_first:
+            kick_record = {
+                "seq": int(state.get("seq", 0)) + 1,
+                "session": state.get("session"),
+                "from": sender,
+                "to": pid,
+                "status": "kick",
+                "module": None,
+                "action": "clear",
+                "reply_to": None,
+                "message": f"Cleared {pid} from the chat. Stop listening.",
+                "details": {"cleared": True},
+                "timestamp": ts,
+            }
+            state_apply_record(state, kick_record)
+            log_append(kick_record)
+            # Keep this kick in the log so the live listener still receives it.
+            entries.append({**kick_record, "_keep": True})
+
+        def removable(rec: dict) -> bool:
+            if rec.get("_keep"):
+                return False
+            if rec.get("from") == pid:
+                return True
+            return rec.get("status") in KICK_STATUSES and recipient_list(rec.get("to")) == [pid]
+
+        removed = [int(r.get("seq", 0) or 0) for r in entries if removable(r)]
+        kept = [{k: v for k, v in r.items() if k != "_keep"} for r in entries if not removable(r)]
+        seq = int(state.get("seq", 0)) + 1
+        record = {
+            "seq": seq,
+            "session": state.get("session"),
+            "from": sender,
+            "to": "user",
+            "status": "clear",
+            "module": None,
+            "action": None,
+            "reply_to": None,
+            "message": f"Cleared {name} ({pid}): removed {len(removed)} messages.",
+            "details": {"participant": pid, "removed_seqs": removed, "kicked_first": kicked_first},
+            "timestamp": now_iso(),
+        }
+        kept.append(record)
+        tmp = f"{LOG_FILE}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            for rec in kept:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, LOG_FILE)
+        agents.pop(pid, None)
+        state["agents"] = agents
+        state_apply_record(state, record)
+        atomic_write_json(STATE_FILE, state)
+        if sender not in ("user", "system"):
+            write_last_seq(sender, seq)
+        return record
+
+
+def cmd_clear(args: argparse.Namespace) -> int:
+    try:
+        record = clear_participant(args.sender, args.participant)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(record, indent=2))
+    return 0
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -766,6 +865,84 @@ def cmd_path(args: argparse.Namespace) -> int:
     return 0
 
 
+def _clean_targets(args: argparse.Namespace) -> list[str]:
+    """Folders `clean` may empty: artifact, screenshot and tmp folders only."""
+    targets: list[str] = []
+    if args.role:
+        roles = sorted(
+            d for d in os.listdir(os.path.join(BASE_DIR, "artifacts"))
+            if os.path.isdir(os.path.join(BASE_DIR, "artifacts", d))
+        ) if args.role == "all" and os.path.isdir(os.path.join(BASE_DIR, "artifacts")) else (
+            [] if args.role == "all" else [validate_role(args.role, allow_user=False)]
+        )
+        for role in roles:
+            folder = os.path.join("artifacts", role)
+            if args.task:
+                folder = os.path.join(folder, args.task)
+            targets.append(folder)
+    elif args.task:
+        raise ValueError("--task needs --role")
+    if args.screenshots:
+        targets.append("screenshots")
+    if args.tmp:
+        targets.append("tmp")
+    if not targets:
+        raise ValueError("choose what to clean: --role <role|all> [--task <name>], --screenshots, --tmp")
+    base = os.path.realpath(BASE_DIR)
+    safe: list[str] = []
+    for rel in targets:
+        path = os.path.realpath(os.path.join(base, rel))
+        allowed_roots = [os.path.join(base, d) for d in ("artifacts", "screenshots", "tmp")]
+        if not any(path == root or path.startswith(root + os.sep) for root in allowed_roots):
+            raise ValueError(f"{rel!r} is outside artifacts/, screenshots/ and tmp/")
+        if path == os.path.join(base, "artifacts"):
+            raise ValueError("pick a role folder; use --role all to clean every role folder")
+        safe.append(path)
+    return safe
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    """Empty finished-story artifact folders (BC-044). Never touches the chat.
+
+    state.json, log.jsonl, attachments/ and settings are never removed. Without
+    --yes this only lists what would be deleted.
+    """
+    try:
+        targets = _clean_targets(args)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    files: list[tuple[str, int]] = []
+    for folder in targets:
+        if not os.path.isdir(folder):
+            continue
+        for root, _dirs, names in os.walk(folder):
+            for name in names:
+                path = os.path.join(root, name)
+                try:
+                    files.append((path, os.path.getsize(path)))
+                except OSError:
+                    files.append((path, 0))
+    total = sum(size for _p, size in files)
+    for path, size in files:
+        print(f"{'removed' if args.yes else 'would remove'} {os.path.relpath(path, BASE_DIR)} ({size} bytes)")
+    if args.yes:
+        for folder in targets:
+            if not os.path.isdir(folder):
+                continue
+            for entry in os.listdir(folder):
+                path = os.path.join(folder, entry)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+    verb = "Removed" if args.yes else "Would remove"
+    print(f"{verb} {len(files)} files ({total} bytes) from {len(targets)} folders.", file=sys.stderr)
+    if not args.yes and files:
+        print("Dry run. Re-run with --yes to delete. log.jsonl and state.json are never touched.", file=sys.stderr)
+    return 0
+
+
 def cmd_log(args: argparse.Namespace) -> int:
     entries = read_log()
     if args.since is not None:
@@ -846,7 +1023,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
         if isinstance(cur_entry, dict) and cur_entry.get("status") == "kicked":
             was_kicked = True
             for entry in reversed(read_log()):
-                if entry.get("status") in KICK_STATUSES and is_addressed_to(
+                if entry.get("status") in KICK_STATUSES and is_kick_addressed_to(
                     entry.get("to"), as_agent
                 ):
                     kick_rec = entry
@@ -886,9 +1063,12 @@ def cmd_wait(args: argparse.Namespace) -> int:
                 consumed = eseq
                 if entry.get("from") == as_agent:
                     continue
-                if entry.get("status") == "heartbeat":
+                if entry.get("status") in SILENT_STATUSES:
                     continue
-                if not is_addressed_to(entry.get("to"), as_agent):
+                if entry.get("status") in KICK_STATUSES:
+                    if not is_kick_addressed_to(entry.get("to"), as_agent):
+                        continue
+                elif not is_addressed_to(entry.get("to"), as_agent):
                     continue
                 if statuses is not None and entry.get("status") not in statuses:
                     continue
@@ -1242,6 +1422,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     return
                 self._json({"text": text})
                 return
+            if parsed.path == "/api/clear":
+                payload, err = self._read_json(20_000)
+                if err:
+                    self._json({"error": err}, code=400)
+                    return
+                try:
+                    record = clear_participant("user", str(payload.get("participant") or ""))
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                self._json(record)
+                return
             if parsed.path != "/api/send":
                 self._json({"error": "not found"}, code=404)
                 return
@@ -1355,6 +1547,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Relative subdirectory inside the bridge dir to create and print",
     )
     p_path.set_defaults(func=cmd_path)
+
+    p_clear = sub.add_parser(
+        "clear",
+        help="Remove a participant from the sidebar and delete its messages",
+    )
+    p_clear.add_argument("participant", help="Exact participant id, e.g. fixer or fixer-3.2")
+    p_clear.add_argument("--from", dest="sender", default="sys-admin",
+                         help="Who clears: orchestrator, sys-admin, or user")
+    p_clear.set_defaults(func=cmd_clear)
+
+    p_clean = sub.add_parser(
+        "clean",
+        help="Empty finished-story artifact, screenshot, or tmp folders (dry run without --yes)",
+    )
+    p_clean.add_argument("--role", default=None, help="artifacts/<role>/ to empty, or 'all'")
+    p_clean.add_argument("--task", default=None, help="Only artifacts/<role>/<task>/")
+    p_clean.add_argument("--screenshots", action="store_true", help="Empty screenshots/")
+    p_clean.add_argument("--tmp", action="store_true", help="Empty tmp/")
+    p_clean.add_argument("--yes", action="store_true", help="Delete (default lists only)")
+    p_clean.set_defaults(func=cmd_clean)
 
     p_log = sub.add_parser("log", help="Print log entries as JSONL")
     p_log.add_argument("--tail", type=int, default=20)

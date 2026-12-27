@@ -1,0 +1,75 @@
+<form class="composer" id="composer">
+  <div class="composer-row">
+    <label for="toTrigger">To</label>
+    <div class="to-multiselect" id="toMultiselect">
+      <button type="button" id="toTrigger" class="to-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="toPopover" title="Select one or more recipients">
+        <span class="to-label" id="toTriggerLabel">all agents</span>
+        <span class="chevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="to-popover" id="toPopover" role="group" aria-label="Recipients" hidden></div>
+      <select id="toSelect" multiple hidden aria-hidden="true" tabindex="-1">
+        <option value="all" selected>all agents</option>
+      </select>
+    </div>
+    <label for="statusSelect">Type</label>
+    <select id="statusSelect">
+      <option value="message">message</option>
+      <option value="question">question</option>
+      <option value="instruction">instruction</option>
+      <option value="update">update</option>
+      <option value="answer">answer</option>
+      <option value="fix_requested">fix_requested</option>
+      <option value="passed">passed</option>
+      <option value="blocked">blocked</option>
+      <option value="fix_done">fix_done</option>
+      <option value="session_done">session_done</option>
+      <option value="interrupt">interrupt (urgent)</option>
+      <option value="pause">pause (urgent)</option>
+      <option value="redirect">redirect (urgent)</option>
+      <option value="kick">kick (urgent, disconnects role)</option>
+    </select>
+    <button type="button" class="icon-button attach-button" id="attachButton" title="Attach image" aria-label="Attach image">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.6 12 21a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9.2-9.2"/></svg>
+    </button>
+    <div class="record-card" id="recordCard">
+      <button type="button" class="icon-button icon-record" id="recordBtn" title="Start recording" aria-label="Start recording">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="icon-button icon-stop" id="stopRecordBtn" title="Stop recording" aria-label="Stop recording" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="icon-button icon-play" id="playRecordBtn" title="Resume recording" aria-label="Resume recording" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="icon-button icon-pause" id="pauseRecordBtn" title="Pause recording" aria-label="Pause recording" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="icon-button" id="cancelRecordBtn" title="Cancel and discard this recording" aria-label="Cancel and discard this recording" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m9 9 6 6M15 9l-6 6"/></svg>
+      </button>
+      <span class="record-timer" id="recordTimer" hidden>00:00</span>
+      <span class="transcribe-status" id="transcribeStatus" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span>Transcribing…</span>
+      <button type="button" class="icon-button settings-button" id="settingsButton" title="Recording settings" aria-label="Recording settings" aria-expanded="false" aria-controls="settingsPanel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+  </div>
+  <div class="settings-panel" id="settingsPanel" hidden>
+    <label for="whisperApiKey">OpenAI API key</label>
+    <input id="whisperApiKey" name="whisperApiKey" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="sk-...">
+    <label><input id="pasteTranscript" type="checkbox" checked> Paste transcript into the message box</label>
+    <label><input id="copyTranscript" type="checkbox" checked> Copy transcript to the clipboard</label>
+    <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
+    <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
+    <button type="button" id="saveSettingsBtn">Save settings</button>
+    <span class="hint" id="settingsHint">The API key stays on this machine and is never written to chat logs.</span>
+  </div>
+  <div class="pending-attachments" id="pendingAttachments" hidden></div>
+  <textarea id="messageInput" placeholder="Type a message for the agents… (Enter to send, Shift+Enter for newline). Paste/drop images to attach; drop a file path to reference it."></textarea>
+  <div class="composer-row">
+    <button type="submit" class="send" id="sendButton">Send</button>
+    <span class="hint">Sent as <code>from: user</code>. Listening agents wake when addressed or broadcast.</span>
+    <span class="error" id="errorText"></span>
+  </div>
+</form>

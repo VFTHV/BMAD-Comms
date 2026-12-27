@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-26 — BC-044, BC-046, BC-047, BC-048
+
+- **Date:** 2026-12-26
+- **Tickets:** BC-044, BC-046, BC-047, BC-048
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/setup_comms.py`, `skills/bmad-comms/scripts/build_comms.py` (new), `skills/bmad-comms/scripts/comms/` (new; replaces `scripts/comms.html`), `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Exact-id kick, Clear participant, transcription spinner, per-story artifact cleanup, and a split chat UI
+- **Body:** **BC-048:** `expand_kick_targets` is replaced by `resolve_kick_targets`. A kick goes only to the exact participant id, and `wait` matches kick records by exact id (`is_kick_addressed_to`), so kicking an old `fixer` card no longer disconnects `fixer-3.3`. A kick to an id that is not a participant is rejected and lists that kind's ids. Normal messages to a kind such as `fixer` still reach `fixer-*` instances. The new `clear_participant` (CLI `bridge.py clear <id>`, HTTP `POST /api/clear`, chat-page **Clear** item) removes the roster entry, every record the participant sent, and kicks aimed at exactly that id. It rewrites `log.jsonl` atomically under the lock without renumbering. An online participant is kicked first, and that kick stays so the listener stops. One `clear` record (`to: user`, `details.removed_seqs`) lets open pages drop the removed messages; `wait` skips `clear` like `heartbeat`. **BC-046:** while transcribing, the recording card hides the record button and shows a spinner with "Transcribing…" (`role=status`, `aria-busy`, slower under reduced motion). **BC-044:** new `bridge.py clean` empties `artifacts/<role>[/<task>]`, `screenshots/` and `tmp/`. It is a dry run unless `--yes`, guards paths, and never touches `log.jsonl`, `state.json` or `attachments/`. Docs describe what join reads and the per-story folder layout. **BC-047:** the chat UI is split into `scripts/comms/index.html`, `partials/`, `css/` and `js/`. `build_comms.py` resolves `<!-- @include path indent=N -->` lines into one page, with the JS inside a single IIFE, and `setup_comms.py` renders it to `<BRIDGE_DIR>/comms.html`. Verified: the split build matched the pre-split file byte for byte. Headless Chromium passed kick on an old card (live fixer untouched), Clear from the UI and from the CLI (a second open tab dropped the messages), and the transcription spinner, with no console errors.
+
 ## 2026-12-26 — BC-045
 
 - **Date:** 2026-12-26
