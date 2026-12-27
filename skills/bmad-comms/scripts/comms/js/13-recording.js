@@ -1,0 +1,326 @@
+let whisperSettings = {
+  hasKey: false,
+  pasteIntoChat: true,
+  copyToClipboard: true,
+  hotkeys: { record: "Control+R", pause: "Control+P" },
+};
+let mediaStream = null;
+let mediaRecorder = null;
+let recordChunks = [];
+let recordState = "idle";
+let recordElapsedMs = 0;
+let recordStartedAt = 0;
+let recordTimerId = null;
+let audioCtx = null;
+
+const formatRecordTime = (ms) => {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const mm = String(Math.floor(total / 60)).padStart(2, "0");
+  const ss = String(total % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+};
+
+const currentRecordElapsed = () => (
+  recordState === "recording" ? recordElapsedMs + (Date.now() - recordStartedAt) : recordElapsedMs
+);
+
+const renderRecordTimer = () => {
+  recordTimer.textContent = formatRecordTime(currentRecordElapsed());
+};
+
+const startRecordTimer = () => {
+  recordStartedAt = Date.now();
+  renderRecordTimer();
+  if (recordTimerId) clearInterval(recordTimerId);
+  recordTimerId = setInterval(renderRecordTimer, 250);
+};
+
+const pauseRecordTimer = () => {
+  if (recordState === "recording") recordElapsedMs += Date.now() - recordStartedAt;
+  if (recordTimerId) {
+    clearInterval(recordTimerId);
+    recordTimerId = null;
+  }
+  renderRecordTimer();
+};
+
+const resetRecordTimer = () => {
+  recordElapsedMs = 0;
+  recordStartedAt = 0;
+  if (recordTimerId) {
+    clearInterval(recordTimerId);
+    recordTimerId = null;
+  }
+  recordTimer.textContent = "00:00";
+};
+
+const playCue = (kind) => {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    audioCtx = audioCtx || new Ctx();
+    if (audioCtx.state === "suspended") void audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const tones = {
+      start: [{ f: 932, t: 0, d: 0.06, type: "sine" }, { f: 1244, t: 0.07, d: 0.08, type: "sine" }],
+      stop: [{ f: 698, t: 0, d: 0.07, type: "triangle" }, { f: 523, t: 0.08, d: 0.1, type: "triangle" }],
+      paste: [{ f: 1046, t: 0, d: 0.05, type: "sine" }, { f: 1568, t: 0.055, d: 0.11, type: "sine" }],
+      cancel: [{ f: 415, t: 0, d: 0.08, type: "square" }, { f: 277, t: 0.09, d: 0.12, type: "square" }],
+    }[kind] || [];
+    for (const tone of tones) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = tone.type;
+      osc.frequency.value = tone.f;
+      gain.gain.setValueAtTime(0.0001, now + tone.t);
+      gain.gain.exponentialRampToValueAtTime(kind === "cancel" ? 0.07 : 0.11, now + tone.t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.t + tone.d);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + tone.t);
+      osc.stop(now + tone.t + tone.d + 0.02);
+    }
+  } catch {}
+};
+
+const setSettingsOpen = (open) => {
+  settingsPanel.hidden = !open;
+  settingsButton.classList.toggle("filled", open);
+  settingsButton.setAttribute("aria-expanded", open ? "true" : "false");
+};
+
+const hotkeyMatches = (ev, spec) => {
+  const parts = String(spec || "").split("+").map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  const key = parts[parts.length - 1].toLowerCase();
+  const needCtrl = parts.some((part) => /^(control|ctrl)$/i.test(part));
+  const needMeta = parts.some((part) => /^(meta|cmd|command)$/i.test(part));
+  const needAlt = parts.some((part) => /^(alt|option)$/i.test(part));
+  const needShift = parts.some((part) => /^shift$/i.test(part));
+  if (Boolean(ev.ctrlKey) !== needCtrl) return false;
+  if (Boolean(ev.metaKey) !== needMeta) return false;
+  if (Boolean(ev.altKey) !== needAlt) return false;
+  if (Boolean(ev.shiftKey) !== needShift) return false;
+  return ev.key.toLowerCase() === key;
+};
+
+const loadWhisperSettings = async () => {
+  try {
+    const data = await getJson("/api/whisper-settings");
+    whisperSettings = { ...whisperSettings, ...data, hotkeys: { ...whisperSettings.hotkeys, ...(data.hotkeys || {}) } };
+    $("pasteTranscript").checked = whisperSettings.pasteIntoChat !== false;
+    $("copyTranscript").checked = whisperSettings.copyToClipboard !== false;
+    $("hotkeyRecord").value = whisperSettings.hotkeys.record || "Control+R";
+    $("hotkeyPause").value = whisperSettings.hotkeys.pause || "Control+P";
+    $("whisperApiKey").placeholder = whisperSettings.hasKey ? "saved on this machine" : "sk-...";
+  } catch {}
+};
+
+const setRecordUi = () => {
+  const recording = recordState === "recording";
+  const paused = recordState === "paused";
+  const active = recording || paused;
+  const busy = recordState === "transcribing";
+  recordCard.classList.toggle("recording", recording);
+  recordCard.classList.toggle("paused", paused);
+  recordCard.classList.toggle("transcribing", busy);
+  recordBtn.hidden = active || busy;
+  recordBtn.disabled = busy;
+  // BC-046: show that the transcribe request is in flight.
+  transcribeStatus.hidden = !busy;
+  recordCard.setAttribute("aria-busy", busy ? "true" : "false");
+  recordBtn.classList.toggle("blink", recording);
+  stopRecordBtn.hidden = !active;
+  stopRecordBtn.disabled = busy;
+  playRecordBtn.hidden = !paused;
+  pauseRecordBtn.hidden = !recording;
+  cancelRecordBtn.hidden = !active;
+  recordTimer.hidden = !active;
+  renderRecordTimer();
+};
+
+const stopTracks = () => {
+  if (mediaStream) mediaStream.getTracks().forEach((track) => track.stop());
+  mediaStream = null;
+};
+
+const cancelRecording = () => {
+  const wasActive = recordState === "recording" || recordState === "paused";
+  if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    mediaRecorder.onstop = null;
+    try { mediaRecorder.stop(); } catch {}
+  }
+  mediaRecorder = null;
+  recordChunks = [];
+  recordState = "idle";
+  stopTracks();
+  resetRecordTimer();
+  setRecordUi();
+  if (wasActive) playCue("cancel");
+};
+
+const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const result = String(reader.result || "");
+    resolve(result.includes(",") ? result.split(",", 2)[1] : result);
+  };
+  reader.onerror = () => reject(reader.error || new Error("read failed"));
+  reader.readAsDataURL(blob);
+});
+
+const finishRecording = async () => {
+  if (!mediaRecorder) return;
+  const recorder = mediaRecorder;
+  const blob = await new Promise((resolve) => {
+    recorder.onstop = () => resolve(new Blob(recordChunks, { type: recorder.mimeType || "audio/webm" }));
+    if (recorder.state !== "inactive") recorder.stop();
+    else resolve(new Blob(recordChunks, { type: recorder.mimeType || "audio/webm" }));
+  });
+  mediaRecorder = null;
+  recordChunks = [];
+  pauseRecordTimer();
+  recordState = "transcribing";
+  stopTracks();
+  setRecordUi();
+  playCue("stop");
+  if (!blob.size) {
+    recordState = "idle";
+    resetRecordTimer();
+    setRecordUi();
+    errorText.textContent = "No audio captured.";
+    return;
+  }
+  recordBtn.title = "Transcribing";
+  try {
+    const data = await blobToBase64(blob);
+    const res = await fetch(API_BASE + "/api/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mime: blob.type || "audio/webm", data }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+    const text = String(payload.text || "").trim();
+    if (!text) throw new Error("empty transcript");
+    if (whisperSettings.pasteIntoChat !== false) {
+      input.value = input.value ? `${input.value.trim()} ${text}` : text;
+      input.focus();
+      playCue("paste");
+    }
+    if (whisperSettings.copyToClipboard !== false && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    }
+  } catch (err) {
+    errorText.textContent = `Transcription failed: ${err.message}`;
+  } finally {
+    recordState = "idle";
+    recordBtn.title = "Start recording";
+    resetRecordTimer();
+    setRecordUi();
+  }
+};
+
+const startRecording = async () => {
+  if (recordState !== "idle") return;
+  errorText.textContent = "";
+  if (!whisperSettings.hasKey) {
+    setSettingsOpen(true);
+    errorText.textContent = "Enter an OpenAI API key in Recording settings before recording.";
+    return;
+  }
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recordChunks = [];
+    mediaRecorder = new MediaRecorder(mediaStream);
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size) recordChunks.push(ev.data);
+    };
+    mediaRecorder.start();
+    recordState = "recording";
+    resetRecordTimer();
+    startRecordTimer();
+    setRecordUi();
+    playCue("start");
+  } catch (err) {
+    stopTracks();
+    errorText.textContent = `Microphone failed: ${err.message}`;
+  }
+};
+
+const togglePauseRecording = () => {
+  if (!mediaRecorder) return;
+  if (recordState === "recording") {
+    mediaRecorder.pause();
+    pauseRecordTimer();
+    recordState = "paused";
+  } else if (recordState === "paused") {
+    mediaRecorder.resume();
+    recordState = "recording";
+    startRecordTimer();
+  }
+  setRecordUi();
+};
+
+recordBtn.addEventListener("click", () => {
+  if (recordState === "idle") startRecording();
+});
+playRecordBtn.addEventListener("click", () => {
+  if (recordState === "paused") togglePauseRecording();
+});
+pauseRecordBtn.addEventListener("click", () => {
+  if (recordState === "recording") togglePauseRecording();
+});
+stopRecordBtn.addEventListener("click", () => finishRecording());
+cancelRecordBtn.addEventListener("click", () => cancelRecording());
+settingsButton.addEventListener("click", () => {
+  setSettingsOpen(settingsPanel.hidden);
+});
+$("saveSettingsBtn").addEventListener("click", async () => {
+  const body = {
+    pasteIntoChat: $("pasteTranscript").checked,
+    copyToClipboard: $("copyTranscript").checked,
+    hotkeys: {
+      record: $("hotkeyRecord").value.trim() || "Control+R",
+      pause: $("hotkeyPause").value.trim() || "Control+P",
+    },
+  };
+  const key = $("whisperApiKey").value.trim();
+  if (key) body.apiKey = key;
+  try {
+    const res = await fetch(API_BASE + "/api/whisper-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+    $("whisperApiKey").value = "";
+    await loadWhisperSettings();
+    $("settingsHint").textContent = "Settings saved on this machine.";
+  } catch (err) {
+    errorText.textContent = `Settings failed: ${err.message}`;
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && (recordState === "recording" || recordState === "paused")) {
+    ev.preventDefault();
+    cancelRecording();
+    return;
+  }
+  if (hotkeyMatches(ev, whisperSettings.hotkeys.record)) {
+    ev.preventDefault();
+    if (recordState === "idle") startRecording();
+    else if (recordState === "recording" || recordState === "paused") finishRecording();
+    return;
+  }
+  if (hotkeyMatches(ev, whisperSettings.hotkeys.pause) && (recordState === "recording" || recordState === "paused")) {
+    ev.preventDefault();
+    togglePauseRecording();
+  }
+});
+
+setRecordUi();
+loadWhisperSettings();
+

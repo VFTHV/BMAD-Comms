@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Set up or reuse a bmad-comms multi-agent bridge directory.
 
-- Copies bridge.py and comms.html into the bridge directory.
+- Copies bridge.py into the bridge directory and builds comms.html there from scripts/comms/.
 - Renders PROTOCOL.md and TESTER_PROMPT.md from skill templates.
 - Initializes state.json/log.jsonl only when missing (or with --force to reset).
 - Ensures the local chat UI server is running on loopback and writes its port.
@@ -398,8 +398,13 @@ def main() -> int:
     branch = sanitize_branch(branch) if branch else "chat"
     chat_title = f"Comms {branch}"
 
-    with open(os.path.join(scripts_dir, "comms.html"), encoding="utf-8") as fh:
-        html_template = fh.read()
+    # The chat UI is authored as small files in scripts/comms/ (BC-047) and
+    # built into one self-contained page, so file:// opens still work.
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from build_comms import build_page
+
+    html_template = build_page()
     html = (
         html_template.replace("__DEFAULT_PORT__", str(chosen_port))
         .replace("__CHAT_TITLE__", chat_title)

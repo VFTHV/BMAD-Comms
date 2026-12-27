@@ -21,7 +21,7 @@ This file is authoritative. Read it before joining or sending anything.
 - `comms.html` — local user chat UI, served by `bridge.py serve` at `http://127.0.0.1:<port>/` (port is in `.server_port`; `setup_comms.py` prints `server_url=`).
 - `.last_seq_<role>` — per-agent read cursor file (mirrored to `state.json` `agents[role].last_seq` by `wait`).
 - `attachments/` — images attached from `comms.html`, stored locally in the bridge temp dir (5 MB max each, up to 5 per message, png/jpeg/gif/webp). They stay local; no secrets in screenshots.
-- `artifacts/` (created by `setup_comms.py`) and `tmp/` — **the only place agents save chat/task files**: notes, JSON payloads, logs, screenshots, scratch scripts. Save under `{{BRIDGE_DIR}}/artifacts/<role>/` (or `{{BRIDGE_DIR}}/tmp/`, `{{BRIDGE_DIR}}/screenshots/`), **never bare `/tmp/<file>`**. Find the dir with `bridge.py path`; create/print a subdir with `bridge.py path --mkdir artifacts`.
+- `artifacts/` (created by `setup_comms.py`) and `tmp/` — **the only place agents save chat/task files**: notes, JSON payloads, logs, screenshots, scratch scripts. Save under `{{BRIDGE_DIR}}/artifacts/<role>/` (or `{{BRIDGE_DIR}}/tmp/`, `{{BRIDGE_DIR}}/screenshots/`), **never bare `/tmp/<file>`**. Find the dir with `bridge.py path`; create/print a subdir with `bridge.py path --mkdir artifacts`. Put each story or task in its own folder, `{{BRIDGE_DIR}}/artifacts/<role>/<story-or-task>/` (`bridge.py path --mkdir artifacts/fixer/story-3.3`). Joining reads only this protocol and the last 20 chat messages, not these folders. Empty finished folders with `bridge.py clean` (see **CLI quick reference**); it never touches `log.jsonl` or `state.json`. Never leave credentials or env files here.
 
 Never hand-edit `state.json` or `log.jsonl`. All writes are atomic and serialized with `bridge.lock`.
 
@@ -44,7 +44,7 @@ Reserved names: `all`, `both`, `system`, `user` (user is human-only). Roles matc
 - **Dev servers:** the orchestrator also orchestrates the development servers — the UI dev server and, when present, the companion Python server the UI communicates with. Keep them up, check ports/health, start/stop/restart them when needed, and coordinate with `tester`/`fixer` before restarting while tests are active.
 - **No relaying:** the orchestrator must not relay or echo other agents' reports/status messages to the user. The human sees every bridge message in `comms.html`, so the orchestrator sends only its own coordination, decisions, instructions, and summaries of its own actions.
 - **File locations:** when assigning a task that writes any file, explicitly tell the agent to save it under `{{BRIDGE_DIR}}/artifacts/<role>/` (or `{{BRIDGE_DIR}}/tmp/`), never bare `/tmp`.
-- **Kicking agents:** the orchestrator (or `sys-admin`/`user`) can disconnect an agent with `send --from orchestrator --to <role> --status kick --message "reason"` (alias `disconnect`); the chat page can also right-click a participant card and choose **Kick out**. See **Presence and kick/disconnect** below.
+- **Kicking agents:** the orchestrator (or `sys-admin`/`user`) can disconnect an agent with `send --from orchestrator --to <role> --status kick --message "reason"` (alias `disconnect`); the chat page can also right-click a participant card and choose **Kick out**. Kick targets the exact participant id only. **Clear** removes a participant's card and messages. See **Presence and kick/disconnect** below.
 - **Pull requests:** only the orchestrator opens or merges pull requests. Amelia may commit story work when the human asks; she does not push. Tester and sys-admin do not commit, push, or merge. No agent commits or pushes unless the human asks.
 - **Tester browser:** when assigning tester work, require a Chrome tab (Chrome MCP for a Cursor IDE tester). Do not use the Cursor IDE browser for the app under test.
 
@@ -126,7 +126,7 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 
 Urgent statuses: `interrupt`, `pause`, `redirect`, `kick`, `disconnect`. `wait` returns them ahead of queued normal messages for the addressed agent. Use `pause` to ask an agent to hold, `interrupt` to stop a task at the next safe checkpoint, and `redirect` to replace the task. Preserve partial work and acknowledge/report what changed.
 
-`kick` (alias `disconnect`) is a disconnection request: only `orchestrator`, `sys-admin`, or `user` may send it, and it must target a specific role (not `all`/`both`/`user`). It marks the target `kicked` immediately (offline in the UI) and wakes its listener. The receiving agent must stop listening and run `bridge.py leave --as <role>` (sending `session_done` first if its work is complete). If the agent is already gone, the kick still flips it offline; it will get exit code 3 from `wait` until it `join`s again.
+`kick` (alias `disconnect`) is a disconnection request: only `orchestrator`, `sys-admin`, or `user` may send it, and it must target a specific role (not `all`/`both`/`user`). It marks the target `kicked` immediately (offline in the UI) and wakes its listener. The receiving agent must stop listening and run `bridge.py leave --as <role>` (sending `session_done` first if its work is complete). If the agent is already gone, the kick still flips it offline; it will get exit code 3 from `wait` until it `join`s again. Kick reaches only the exact participant id: `--to fixer` kicks the `fixer` card and never `fixer-3.3`. A target that is not a participant is rejected with the ids that are.
 
 - Tester failures: one bug per `fix_requested`, with exact repro and `details`.
 - Fixer replies `fixing`, then `fix_done` with root cause, changed files, and retest steps.
@@ -161,6 +161,8 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 3. If a kicked agent tries to `wait` again, `wait` exits with code **3** and prints the kick record. Only `bridge.py join` resets the status and puts the role back online.
 4. Alternatively an agent can disconnect voluntarily at the end of its work with `bridge.py leave --as <role>` (or `session_done` and stop listening).
 
+**Clear (remove a participant):** `bridge.py clear <participant-id> --from <orchestrator|sys-admin|user>` (or right-click a card and choose **Clear** in the chat page) removes that participant from the roster and deletes every message it sent, plus kicks aimed at exactly that id. A participant that is still online is kicked first, and that kick stays in the log so its listener stops. Clear appends one `clear` record (`to: user`, `details.removed_seqs`) that open chat pages use to drop the removed messages; `wait` never returns `clear` records. Other messages keep their seq numbers.
+
 ## Mid-task delivery, interruption, and handover
 
 `wait` normally returns only at turn boundaries. For long tasks:
@@ -178,7 +180,8 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 - view the full conversation from `log.jsonl` and the live roster from `state.json`; each participant has a stable color (card border/name in the sidebar, sender chip in messages, `from → to` role labels) and a presence dot (green = listening, amber = working, grey = offline/kicked; status text beside the role);
 - filter the chat by clicking participant cards in the sidebar (multi-select; selected cards highlight; click empty sidebar space or **Show all** to clear);
 - drag participant cards to reorder the sidebar; the order is saved in that browser for this chat session. A drag does not toggle the filter;
-- right-click a participant card and choose **Kick out** to disconnect that agent (online or offline). Confirm when the agent is online. Past messages stay; the agent must `join` again to return;
+- right-click a participant card and choose **Kick out** to disconnect that agent (online or offline). Confirm when the agent is online. Past messages stay; the agent must `join` again to return. Kick reaches only that card's participant id;
+- right-click a participant card and choose **Clear** to remove that card from the sidebar and delete that participant's messages (always asks to confirm; an online agent is kicked first);
 - type a message as `from: user`, choosing one or more recipients in the compact **To** dropdown — a trigger button showing the selected recipients inline (wrapping, comma-joined) that opens a checkbox popover (`all agents` is exclusive) and closes on outside click/Esc/`ArrowDown` toggle — plus the type/status (including urgent `interrupt`/`pause`/`redirect` and `kick` to disconnect a role);
 - attach images via the **Attach image** icon (tooltip `Attach image`), clipboard paste (Ctrl/Cmd+V anywhere on the page), or drag-and-drop of image files anywhere over the page (drag-over overlay; Finder/OS/screenshot tools/Cursor) — pending images show as ~120px preview cards with name and remove button; uploads go to `POST /api/attach`, are stored under `<BRIDGE_DIR>/attachments/`, shown as clickable thumbnails (click to enlarge), and recorded in `attachments` (5 MB max each, up to 5 per message; png/jpeg/gif/webp; local temp files only — no secrets);
 - record voice from the bordered recording card immediately to the right of **Attach image**: idle shows a record icon; recording shows stop with pause on the right, cancel, and an `mm:ss` timer; paused shows play/resume. Tooltips: `Start recording`, `Stop recording`, `Pause recording`, `Resume recording`, `Cancel and discard this recording`. The gear icon (`Recording settings`) opens the settings panel and fills; clicking it again closes the panel and unfills. Start, stop, paste, and cancel play distinct short cues. Escape still cancels. Default page hotkeys remain `Control+R` and `Control+P`;
@@ -224,7 +227,11 @@ python3 "{{BRIDGE_DIR}}/bridge.py" heartbeat --as ROLE
 python3 "{{BRIDGE_DIR}}/bridge.py" leave --as ROLE
 python3 "{{BRIDGE_DIR}}/bridge.py" path
 python3 "{{BRIDGE_DIR}}/bridge.py" path --mkdir artifacts
-python3 "{{BRIDGE_DIR}}/bridge.py" send --from orchestrator --to ROLE --status kick --message "reason"
+python3 "{{BRIDGE_DIR}}/bridge.py" path --mkdir artifacts/ROLE/STORY
+python3 "{{BRIDGE_DIR}}/bridge.py" send --from orchestrator --to PARTICIPANT_ID --status kick --message "reason"
+python3 "{{BRIDGE_DIR}}/bridge.py" clear PARTICIPANT_ID --from orchestrator
+python3 "{{BRIDGE_DIR}}/bridge.py" clean --role fixer --task STORY          # dry run: lists files
+python3 "{{BRIDGE_DIR}}/bridge.py" clean --role all --screenshots --tmp --yes  # deletes
 ```
 
 ## Global slash commands

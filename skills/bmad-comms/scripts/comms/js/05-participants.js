@@ -1,0 +1,95 @@
+const orderStorageKey = () =>
+  `bmad-comms-order-${(window.__BMAD_SESSION || "default")}`;
+
+const loadParticipantOrder = () => {
+  try {
+    const raw = localStorage.getItem(orderStorageKey());
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((role) => typeof role === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveParticipantOrder = (roles) => {
+  try {
+    localStorage.setItem(orderStorageKey(), JSON.stringify(roles));
+  } catch {}
+};
+
+const sortAgents = (agents) => {
+  const order = loadParticipantOrder();
+  const rank = new Map(order.map((role, index) => [role, index]));
+  return agents.slice().sort((a, b) => {
+    const ai = rank.has(a.role) ? rank.get(a.role) : Number.POSITIVE_INFINITY;
+    const bi = rank.has(b.role) ? rank.get(b.role) : Number.POSITIVE_INFINITY;
+    if (ai !== bi) return ai - bi;
+    return String(a.joined_at || "").localeCompare(String(b.joined_at || ""));
+  });
+};
+
+const renderAgents = (state) => {
+  if (state && state.session) window.__BMAD_SESSION = state.session;
+  const agents = sortAgents(Object.values(state?.agents || {}));
+  knownAgents = agents.map((a) => a.role);
+  agentColors = {};
+  agents.forEach((a) => {
+    if (a && a.role && a.color) agentColors[a.role] = a.color;
+  });
+  const opts = ['<option value="all">all agents</option>']
+    .concat(agents.map((a) => `<option value="${esc(a.role)}">${esc(a.name || a.role)} (${esc(a.role)})</option>`));
+  const optionsHtml = opts.join("");
+  // Do not rebuild the recipient options while the dropdown popover is open
+  // (it would look like the page refreshed). Defer until it closes.
+  if (optionsHtml !== lastToOptionsHtml) {
+    if (toPopoverOpen) {
+      pendingToOptions = { html: optionsHtml, roles: knownAgents };
+    } else {
+      applyToOptions(optionsHtml, knownAgents);
+    }
+  }
+
+  if (!agents.length) {
+    if (lastAgentsSig !== "empty") {
+      agentsEl.innerHTML = '<div class="hint">No agents joined yet.</div>';
+      lastAgentsSig = "empty";
+      applyParticipantClasses();
+    }
+    return;
+  }
+
+  // Rebuild the participants sidebar only when its structure/content changes.
+  // The "seen Xs ago" ticker changes every poll, so rewriting innerHTML for it
+  // made the whole page look like it refreshes every second (and dropped text
+  // selections). Update the ticker text in place instead.
+  const sig = agents
+    .map((a) => [a.role, a.name || "", a.status || "unknown", a.workspace || "", isOnline(a) ? "1" : "0", isBusy(a) ? "1" : "0", a.color || ""].join("\u001f"))
+    .join("\u001e");
+  if (sig !== lastAgentsSig) {
+    agentsEl.innerHTML = agents.map((a) => {
+      const online = isOnline(a);
+      const busy = isBusy(a);
+      const classes = ["agent", online ? "" : (busy ? "busy" : "offline"), a.status === "kicked" ? "kicked" : ""].filter(Boolean).join(" ");
+      const dotClass = online ? "on" : (busy ? "busy" : "");
+      const ws = a.workspace ? `<div class="meta" title="${esc(a.workspace)}">${esc(a.workspace.split("/").slice(-2).join("/"))}</div>` : "";
+      return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" data-status="${esc(a.status || "")}" draggable="true" role="button" tabindex="0" aria-pressed="false" title="Click to filter, drag to reorder, right-click to kick or clear">
+        <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
+        <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}</div>
+        <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
+        ${ws}
+      </div>`;
+    }).join("");
+    lastAgentsSig = sig;
+    applyParticipantClasses();
+    return;
+  }
+
+  const cards = agentsEl.children;
+  agents.forEach((a, i) => {
+    const seenEl = cards[i] && cards[i].querySelector(".seen");
+    if (!seenEl) return;
+    const text = `seen ${relTime(a.last_seen)}`;
+    if (seenEl.textContent !== text) seenEl.textContent = text;
+  });
+};
+

@@ -1,0 +1,13 @@
+<aside id="sidebar">
+  <div class="sidebar-head">
+    <h2>Participants</h2>
+    <button type="button" class="clear-filter" id="clearFilterButton" title="Clear participant filter" hidden>Show all</button>
+  </div>
+  <div id="agents"></div>
+  <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working, grey = offline.</div>
+</aside>
+<div class="split-handle" id="sidebarHandle" title="Drag to resize participants"></div>
+<div id="agentMenu" hidden>
+  <button type="button" id="kickAgentBtn" title="Disconnect this participant. Card and messages stay.">Kick out</button>
+  <button type="button" id="clearAgentBtn" title="Remove this card and delete this participant's messages.">Clear</button>
+</div>

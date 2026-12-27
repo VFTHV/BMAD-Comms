@@ -53,39 +53,43 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
-- [ ] **BC-044** — Isolate and clean per-role artifact folders between fixer sessions
-  - **Date:** 2026-12-26
-  - **Source:** user (bridge seq 393, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
-  - **Area:** SKILL.md | PROTOCOL.template.md | other
-  - **Problem:** Opening the bridge folder in Cursor shows leftover `artifacts/fixer`, `artifacts/tester`, and `artifacts/orchestrator` files from earlier stories. Join does not load those files into a new agent's context, but there is no progressive disclosure, no per-story subfolder, and old notes or local env files can still be opened by a new fixer. The owner asked whether those folders should be cleaned so a new fixer is not contaminated.
-  - **Suggestion:** Document that join only reads PROTOCOL plus the last 20 chat messages, not artifact folders. Save new work under `artifacts/<role>/<story-or-task>/`. Add an optional cleanup of finished-story artifacts, screenshots, and `tmp/` without touching `log.jsonl` or `state.json`. Never leave credentials in artifact folders.
-  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 393) after Cursor was opened on `/tmp/bmad-comms-261224-course-subscription`.
+## Done tickets
 
-- [ ] **BC-046** — Show a loading indicator while transcription is in progress
-  - **Date:** 2026-12-26
-  - **Source:** user (bridge seq 401, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
-  - **Area:** comms.html
-  - **Problem:** After stop, the chat posts the recording to the transcribe API, but the recording card does not clearly show that the request is in flight. The user wants a loading indicator so they know transcription is happening.
-  - **Suggestion:** While the transcribe request is running, show a loading indicator on the recording card, for example above the icon or inside the card. Keep the card in a busy state until the transcript returns or the request fails.
-  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 401): "when I stop recording and the API request is made, I want to have some loading indicator... so that user knows that the API request is sent and the transcription is happening right now. Add this as a suggestion and push to main."
-
-- [ ] **BC-047** — Split `comms.html` into smaller HTML, CSS, and JS files
-  - **Date:** 2026-12-26
-  - **Source:** user (bridge seq 405, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
-  - **Area:** comms.html | setup_comms.py
-  - **Problem:** The repo chat page is one large file. `skills/bmad-comms/scripts/comms.html` is 2305 lines and 82911 bytes, with about 18k characters of CSS and 56k characters of JavaScript in the same file. That makes the UI hard to change.
-  - **Suggestion:** Move the chat UI into a directory such as `scripts/comms/` or `scripts/comms-ui/`. Split markup into smaller HTML pieces by concern, put CSS in its own file, and put reusable JavaScript or TypeScript in separate modules so each file stays small. Keep `setup_comms.py` able to render and copy the chat page into the bridge directory.
-  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 405). Measured repo file: 2305 lines, 82911 bytes.
-
-- [ ] **BC-048** — Add a Clear participant action, and kick only the card that was right-clicked
+- [x] **BC-048** — Add a Clear participant action, and kick only the card that was right-clicked
   - **Date:** 2026-12-26
   - **Source:** user (bridge seq 413, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
   - **Area:** comms.html | bridge.py
   - **Problem:** Right-clicking a participant card only offers **Kick out**. Kick keeps the card on the left sidebar and keeps the messages, so a kicked Amelia stays visible. The owner wants a second action, **Clear**, that removes that participant from the sidebar and clears their messages. There is also a kick bug: the owner right-clicked an Amelia that was already kicked, but the kick went to another fixer and that live fixer left. `expand_kick_targets` treats a kind alias such as `fixer` as every live `fixer-*` instance, so a kick aimed at the old `fixer` card also kicks `fixer-3.3`.
   - **Suggestion:** Add **Clear** next to **Kick out** on the participant context menu. Clear removes that participant from the left sidebar and deletes that participant's messages from the chat. Keep Kick as disconnect-only, with the card and messages still present. Make the chat UI send the exact participant id from the right-clicked card. Make kick target that one participant only, and do not expand a kind alias onto other fixer or tester instances. Kicking an already-kicked card must not kick a different live agent.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 413). Seq 408 shows the chat UI sent `kick` to `fixer` with the message "Kicked fixer from the chat UI." Seq 411 then shows `fixer-3.3` ("Amelia (story 3.3)") left after being kicked. After that, `fixer` was `kicked` and `fixer-3.3` was `offline`.
+  - **Resolved:** 2026-12-26 — sys-admin — Kicks now reach only the exact participant id: `wait` matches kick records by exact id, and `send --status kick` rejects an id that is not a participant, listing the ids that are. The chat page has **Clear** next to **Kick out**. `bridge.py clear` and `POST /api/clear` remove the card and that participant's messages, kicking it first if it is online. Open pages drop removed messages from a silent `clear` record.
 
-## Done tickets
+- [x] **BC-047** — Split `comms.html` into smaller HTML, CSS, and JS files
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 405, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html | setup_comms.py
+  - **Problem:** The repo chat page is one large file. `skills/bmad-comms/scripts/comms.html` is 2305 lines and 82911 bytes, with about 18k characters of CSS and 56k characters of JavaScript in the same file. That makes the UI hard to change.
+  - **Suggestion:** Move the chat UI into a directory such as `scripts/comms/` or `scripts/comms-ui/`. Split markup into smaller HTML pieces by concern, put CSS in its own file, and put reusable JavaScript or TypeScript in separate modules so each file stays small. Keep `setup_comms.py` able to render and copy the chat page into the bridge directory.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 405). Measured repo file: 2305 lines, 82911 bytes.
+  - **Resolved:** 2026-12-26 — sys-admin — The chat UI now lives in `scripts/comms/` as `index.html`, 5 partials, 7 CSS files and 16 JS files. `scripts/build_comms.py` pastes them into one self-contained page, and `setup_comms.py` writes it to `<BRIDGE_DIR>/comms.html`, so file:// opens and the server are unchanged. The first build was byte-identical to the old single file.
+
+- [x] **BC-046** — Show a loading indicator while transcription is in progress
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 401, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** After stop, the chat posts the recording to the transcribe API, but the recording card does not clearly show that the request is in flight. The user wants a loading indicator so they know transcription is happening.
+  - **Suggestion:** While the transcribe request is running, show a loading indicator on the recording card, for example above the icon or inside the card. Keep the card in a busy state until the transcript returns or the request fails.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 401): "when I stop recording and the API request is made, I want to have some loading indicator... so that user knows that the API request is sent and the transcription is happening right now. Add this as a suggestion and push to main."
+  - **Resolved:** 2026-12-26 — sys-admin — While the transcribe request runs, the recording card shows a spinner and "Transcribing…" in place of the record button, with `aria-busy` and a live status region. It clears when the transcript returns or the request fails.
+
+- [x] **BC-044** — Isolate and clean per-role artifact folders between fixer sessions
+  - **Date:** 2026-12-26
+  - **Source:** user (bridge seq 393, branch 261225-coupon-checkout / bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | PROTOCOL.template.md | other
+  - **Problem:** Opening the bridge folder in Cursor shows leftover `artifacts/fixer`, `artifacts/tester`, and `artifacts/orchestrator` files from earlier stories. Join does not load those files into a new agent's context, but there is no progressive disclosure, no per-story subfolder, and old notes or local env files can still be opened by a new fixer. The owner asked whether those folders should be cleaned so a new fixer is not contaminated.
+  - **Suggestion:** Document that join only reads PROTOCOL plus the last 20 chat messages, not artifact folders. Save new work under `artifacts/<role>/<story-or-task>/`. Add an optional cleanup of finished-story artifacts, screenshots, and `tmp/` without touching `log.jsonl` or `state.json`. Never leave credentials in artifact folders.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-26 (bridge seq 393) after Cursor was opened on `/tmp/bmad-comms-261224-course-subscription`.
+  - **Resolved:** 2026-12-26 — sys-admin — SKILL and PROTOCOL say join reads only PROTOCOL plus the last 20 messages, and that work goes under `artifacts/<role>/<story-or-task>/`. New `bridge.py clean --role <role|all> [--task] [--screenshots] [--tmp]` lists files and deletes only with `--yes`. It is limited to artifacts/, screenshots/ and tmp/, and never touches log.jsonl or state.json.
 
 - [x] **BC-045** — Document suggestion logging on main and suggestion builds on a branch
   - **Date:** 2026-12-26
@@ -158,7 +162,6 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Move the skill to `skills/bmad-comms/` (SKILL.md, SUGGESTIONS.md, CHANGELOG.md, references/, scripts/, and the slash command). Replace hardcoded `/Users/vadimfattakhov/.agents/skills/bmad-comms` paths with install-relative paths. Document and use `npx skills add VFTHV/BMAD-Comms -g --skill bmad-comms` and `npx skills update bmad-comms -g`. Keep `commands/bmad-comms.md` install into `~/.agents/commands/`. Suggestions and builds happen in the repo, then commit/push when asked, then update the install.
   - **Evidence / context:** User asked sys-admin on 2026-12-26 (bridge seq 370) whether this is possible and to add it to the command docs. Owner then asked to build it (bridge seq 373).
   - **Resolved:** 2026-12-26 — sys-admin — Skill moved to `skills/bmad-comms/`, paths use `~/.agents/skills/bmad-comms`, and `npx skills` install/update is documented. `setup_comms.py` copies the bundled slash command into `~/.agents/commands/`.
-
 
 - [x] **BC-036** — To recipient menu clipped after composer became resizable
   - **Date:** 2026-12-26
@@ -320,7 +323,6 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Document in SKILL.md (tester role), PROTOCOL.template.md, TESTER_PROMPT.template.md, and the `/bmad-comms` command: when the tester is a Cursor IDE agent, test with Chrome MCP in a Chrome tab and do not use the Cursor IDE browser for the app; when the tester is Claude, use a Chrome tab as this workflow already does. Keep the existing persistent `comms.html` chat-tab rules. Orchestrator tester instructions should repeat this browser rule.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-25 (bridge seq 130).
   - **Resolved:** 2026-12-25 — sys-admin — Documented Chrome MCP / Chrome-tab testing in SKILL, command, PROTOCOL, and TESTER_PROMPT; orchestrator tester instructions must repeat the rule.
-
 
 - [x] **BC-014** — Image attach: drag-and-drop images into chat + larger preview card (~2x smaller) after attaching
   - **Date:** 2026-12-23
