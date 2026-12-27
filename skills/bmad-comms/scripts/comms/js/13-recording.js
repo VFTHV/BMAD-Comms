@@ -85,6 +85,7 @@ const playCue = (kind) => {
 
 const setSettingsOpen = (open) => {
   settingsPanel.hidden = !open;
+  if (open) loadTranscripts();
   settingsButton.classList.toggle("filled", open);
   settingsButton.setAttribute("aria-expanded", open ? "true" : "false");
 };
@@ -169,6 +170,25 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
+// BC-049: put the transcript where the caret is (or over the selection),
+// not at the end. The textarea keeps its selection while the record button
+// has focus, so this is still the spot the user left the cursor. Adds a space
+// only where the transcript would touch a word; blank lines stay as they are.
+const insertAtCursor = (text) => {
+  const value = input.value;
+  const start = Math.min(input.selectionStart ?? value.length, value.length);
+  const end = Math.max(start, Math.min(input.selectionEnd ?? start, value.length));
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  const lead = before && !/\s$/.test(before) ? " " : "";
+  const trail = after && !/^\s/.test(after) ? " " : "";
+  const inserted = `${lead}${text}${trail}`;
+  input.value = before + inserted + after;
+  const caret = before.length + lead.length + text.length;
+  input.focus();
+  input.setSelectionRange(caret, caret);
+};
+
 const finishRecording = async () => {
   if (!mediaRecorder) return;
   const recorder = mediaRecorder;
@@ -203,9 +223,9 @@ const finishRecording = async () => {
     if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
     const text = String(payload.text || "").trim();
     if (!text) throw new Error("empty transcript");
+    if (payload.transcript) rememberTranscript(payload.transcript);
     if (whisperSettings.pasteIntoChat !== false) {
-      input.value = input.value ? `${input.value.trim()} ${text}` : text;
-      input.focus();
+      insertAtCursor(text);
       playCue("paste");
     }
     if (whisperSettings.copyToClipboard !== false && navigator.clipboard?.writeText) {
@@ -276,6 +296,30 @@ cancelRecordBtn.addEventListener("click", () => cancelRecording());
 settingsButton.addEventListener("click", () => {
   setSettingsOpen(settingsPanel.hidden);
 });
+// BC-052: the paste/copy checkboxes apply and save the moment they change.
+// Before, they only took effect after "Save settings", so unticking
+// "Copy transcript to the clipboard" and closing the panel still copied.
+const saveTranscriptToggles = async () => {
+  whisperSettings.pasteIntoChat = $("pasteTranscript").checked;
+  whisperSettings.copyToClipboard = $("copyTranscript").checked;
+  try {
+    const res = await fetch(API_BASE + "/api/whisper-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pasteIntoChat: whisperSettings.pasteIntoChat,
+        copyToClipboard: whisperSettings.copyToClipboard,
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    $("settingsHint").textContent = "Saved.";
+  } catch (err) {
+    errorText.textContent = `Settings failed: ${err.message}`;
+  }
+};
+$("pasteTranscript").addEventListener("change", saveTranscriptToggles);
+$("copyTranscript").addEventListener("change", saveTranscriptToggles);
+
 $("saveSettingsBtn").addEventListener("click", async () => {
   const body = {
     pasteIntoChat: $("pasteTranscript").checked,

@@ -56,14 +56,23 @@
     <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
   </div>
   <div class="settings-panel" id="settingsPanel" hidden>
-    <label for="whisperApiKey">OpenAI API key</label>
-    <input id="whisperApiKey" name="whisperApiKey" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="sk-...">
-    <label><input id="pasteTranscript" type="checkbox" checked> Paste transcript into the message box</label>
-    <label><input id="copyTranscript" type="checkbox" checked> Copy transcript to the clipboard</label>
-    <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
-    <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
-    <button type="button" id="saveSettingsBtn">Save settings</button>
-    <span class="hint" id="settingsHint">The API key stays on this machine and is never written to chat logs.</span>
+    <div class="settings-form">
+      <label for="whisperApiKey">OpenAI API key</label>
+      <input id="whisperApiKey" name="whisperApiKey" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="sk-...">
+      <label><input id="pasteTranscript" type="checkbox" checked> Paste transcript into the message box</label>
+      <label><input id="copyTranscript" type="checkbox" checked> Copy transcript to the clipboard</label>
+      <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
+      <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
+      <button type="button" id="saveSettingsBtn">Save settings</button>
+      <span class="hint" id="settingsHint">The API key stays on this machine and is never written to chat logs. Checkboxes save as soon as you change them.</span>
+    </div>
+    <section class="transcript-history" aria-labelledby="transcriptHistoryTitle">
+      <div class="history-head">
+        <h3 id="transcriptHistoryTitle">Last 100 transcriptions <span class="history-count" id="transcriptHistoryCount"></span></h3>
+        <button type="button" class="history-ghost" id="clearTranscriptsBtn" disabled>Clear all</button>
+      </div>
+      <div class="history-list" id="transcriptHistory"></div>
+    </section>
   </div>
   <div class="pending-attachments" id="pendingAttachments" hidden></div>
   <textarea id="messageInput" placeholder="Type a message for the agents… (Enter to send, Shift+Enter for newline). Paste/drop images to attach; drop a file path to reference it."></textarea>

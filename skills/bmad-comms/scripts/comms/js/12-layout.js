@@ -1,10 +1,17 @@
+// BC-053: localStorage is already scoped to this page's host:port, so the key
+// needs no session (the session is unknown at load, which made the old
+// session-keyed sizes never restore). file:// pages add the server port.
 const layoutKey = (name) =>
-  `bmad-comms-${name}-${(window.__BMAD_SESSION || "default")}`;
+  `bmad-comms-layout-${name}${location.protocol === "file:" ? `-${DEFAULT_PORT}` : ""}`;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const applySavedLayout = () => {
   try {
-    const sidebarWidth = Number(localStorage.getItem(layoutKey("sidebar")));
-    const composerHeight = Number(localStorage.getItem(layoutKey("composer")));
+    const legacy = (name) => {
+      const k = Object.keys(localStorage).find((key) => key.startsWith(`bmad-comms-${name}-`));
+      return k ? localStorage.getItem(k) : null;
+    };
+    const sidebarWidth = Number(localStorage.getItem(layoutKey("sidebar")) || legacy("sidebar"));
+    const composerHeight = Number(localStorage.getItem(layoutKey("composer")) || legacy("composer"));
     if (sidebarWidth) document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
     if (composerHeight) document.documentElement.style.setProperty("--composer-height", `${composerHeight}px`);
   } catch {}
@@ -43,6 +50,7 @@ const bindDrag = (handle, axis) => {
     };
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp, { once: true });
   });
 };
 bindDrag(sidebarHandle, "x");
