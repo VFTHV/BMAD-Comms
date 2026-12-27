@@ -53,6 +53,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
+- [ ] **BC-049** — Paste the voice transcript at the cursor, not at the end of the message
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 611, bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** With text already in the message box (for example two paragraphs with blank lines between them) and the cursor placed between them, stopping a recording pastes the transcript at the end of the text instead of at the cursor. `finishRecording` always appends: `input.value = input.value ? `${input.value.trim()} ${text}` : text`, which also trims the existing text.
+  - **Suggestion:** Insert the transcript at the textarea's caret (or replace the selected text), add a space only where the transcript would touch a word, keep the rest of the text, including blank lines, unchanged, and leave the caret right after the inserted text.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-27 (bridge seq 611).
+
 ## Done tickets
 
 - [x] **BC-048** — Add a Clear participant action, and kick only the card that was right-clicked
