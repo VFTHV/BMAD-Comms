@@ -22,8 +22,10 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import ssl
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -39,6 +41,9 @@ LOCK_FILE = os.path.join(BASE_DIR, "bridge.lock")
 HTML_FILE = os.path.join(BASE_DIR, "comms.html")
 ATTACHMENTS_DIR = os.path.realpath(os.path.join(BASE_DIR, "attachments"))
 WHISPER_SETTINGS_FILE = os.path.join(BASE_DIR, ".whisper_settings.json")
+# BC-051: last transcripts, newest first, kept on this machine only (0600).
+TRANSCRIPTS_FILE = os.path.join(BASE_DIR, ".transcripts.json")
+MAX_TRANSCRIPTS = 100
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 DEFAULT_WHISPER_SETTINGS = {
     "apiKey": "",
@@ -943,6 +948,191 @@ def cmd_clean(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- BC-050: swap heads (spawn a fresh agent in a new terminal) -------------
+
+TERMINAL_APPS = ("terminal", "iterm")
+
+
+def _applescript_string(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def build_spawn(
+    kind: str,
+    participant: str,
+    name: str,
+    workspace: str,
+    terminal: str = "terminal",
+    permission_mode: str | None = None,
+    handover: str | None = None,
+) -> dict:
+    """Build the shell command and AppleScript that start a new Claude agent.
+
+    The new session gets `/bmad-comms ...` as its first prompt, so it joins
+    this bridge by itself (and reads the handover file when one is given).
+    """
+    kind = validate_role(kind, allow_user=False)
+    participant = validate_role(participant, allow_user=False)
+    if terminal not in TERMINAL_APPS:
+        raise ValueError(f"--terminal must be one of {', '.join(TERMINAL_APPS)}")
+    claude = shutil.which("claude")
+    if not claude:
+        raise ValueError("the claude CLI is not on PATH")
+    if not os.path.isdir(workspace):
+        raise ValueError(f"workspace {workspace!r} is not a directory")
+    role_arg = kind if kind in KIND_ROLES else f"--role {kind}"
+    prompt = (
+        f"/bmad-comms {role_arg} --id {participant} --name \"{name}\" "
+        f"--bridge-dir {BASE_DIR}"
+    )
+    if participant != kind:
+        prompt += f" --kind {kind}"
+    if handover:
+        prompt += (
+            f" After joining, read the handover at {handover} and continue that work."
+            " It replaces the agent that worked before you."
+        )
+    parts = [claude, "-n", name]
+    if permission_mode:
+        parts += ["--permission-mode", permission_mode]
+    parts.append(prompt)
+    shell = f"cd {shlex.quote(workspace)} && " + " ".join(shlex.quote(p) for p in parts)
+    if terminal == "iterm":
+        script = (
+            'tell application "iTerm"\n'
+            "  activate\n"
+            "  set newWindow to (create window with default profile)\n"
+            f"  tell current session of newWindow to write text {_applescript_string(shell)}\n"
+            "end tell"
+        )
+    else:
+        script = (
+            'tell application "Terminal"\n'
+            "  activate\n"
+            f"  do script {_applescript_string(shell)}\n"
+            "end tell"
+        )
+    return {"participant": participant, "kind": kind, "name": name, "shell": shell, "applescript": script}
+
+
+def run_spawn(plan: dict) -> None:
+    result = subprocess.run(
+        ["osascript", "-e", plan["applescript"]], capture_output=True, text=True, timeout=30
+    )
+    if result.returncode != 0:
+        raise ValueError(f"osascript failed: {(result.stderr or result.stdout).strip()}")
+
+
+def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover: str | None) -> dict:
+    workspace = os.path.abspath(os.path.expanduser(args.workspace or os.getcwd()))
+    return build_spawn(
+        kind,
+        participant,
+        args.name or participant,
+        workspace,
+        terminal=args.terminal,
+        permission_mode=args.permission_mode,
+        handover=handover,
+    )
+
+
+def cmd_spawn(args: argparse.Namespace) -> int:
+    """Open a new terminal running a fresh Claude agent that joins this chat."""
+    try:
+        if args.sender not in KICK_SENDERS:
+            raise ValueError("only orchestrator, sys-admin, or user can spawn agents")
+        kind = args.kind or participant_kind(args.participant)
+        plan = _spawn_args(args, args.participant, kind, args.handover)
+        if args.dry_run:
+            print(json.dumps({"dry_run": True, **plan}, indent=2))
+            return 0
+        run_spawn(plan)
+        record_message(
+            args.sender, "all", "update",
+            f"Started {plan['name']} as {plan['participant']} in a new terminal. It will join shortly.",
+            details={"spawned": plan["participant"], "kind": kind, "terminal": args.terminal,
+                     "handover": args.handover},
+        )
+    except (ValueError, subprocess.SubprocessError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps({"spawned": plan["participant"], "shell": plan["shell"]}, indent=2))
+    return 0
+
+
+def cmd_swap(args: argparse.Namespace) -> int:
+    """Replace a participant with a fresh agent (BC-050: swap heads).
+
+    Steps: keep the handover, clear (or with --keep-messages only kick) the old
+    participant, optionally empty its artifact folder, then spawn the new agent
+    in a new terminal with the handover path in its first prompt. Swapping
+    yourself (old == --from) spawns the successor only; then run `leave`.
+    """
+    try:
+        if args.sender not in KICK_SENDERS:
+            raise ValueError("only orchestrator, sys-admin, or user can swap agents")
+        old = validate_role(args.old, allow_user=False)
+        agents = read_state().get("agents", {})
+        if old not in agents:
+            raise ValueError(f"{old!r} is not a participant")
+        entry = agents[old] if isinstance(agents[old], dict) else {}
+        kind = args.kind or entry.get("kind") or participant_kind(old)
+        new_id = validate_role(args.new_id or old, allow_user=False)
+        self_swap = old == args.sender
+        base = os.path.realpath(BASE_DIR)
+        handover_text = None
+        if args.handover:
+            src = os.path.realpath(os.path.join(base, args.handover))
+            if not src.startswith(base + os.sep) or not os.path.isfile(src):
+                raise ValueError("--handover must be a file inside the bridge directory")
+            with open(src, encoding="utf-8") as fh:
+                handover_text = fh.read()
+        new_handover = (
+            os.path.join(base, "artifacts", new_id, "HANDOVER.md") if handover_text is not None else None
+        )
+        steps = []
+        if not self_swap:
+            steps.append("kick" if args.keep_messages else "clear")
+            if args.clean:
+                steps.append(f"clean artifacts/{old}")
+        if new_handover:
+            steps.append(f"write {os.path.relpath(new_handover, base)}")
+        steps.append(f"spawn {new_id}")
+        if self_swap:
+            steps.append(f"then run: bridge.py leave --as {old}")
+        plan = _spawn_args(args, new_id, kind, new_handover)
+        if args.dry_run:
+            print(json.dumps({"dry_run": True, "steps": steps, **plan}, indent=2))
+            return 0
+        if not self_swap:
+            if args.keep_messages:
+                record_message(args.sender, old, "kick",
+                               f"Swapping heads: {new_id} takes over from {old}. Stop listening.",
+                               details={"swap": True, "new": new_id})
+            else:
+                clear_participant(args.sender, old)
+            if args.clean:
+                folder = os.path.join(base, "artifacts", old)
+                if os.path.isdir(folder):
+                    shutil.rmtree(folder)
+        if new_handover:
+            os.makedirs(os.path.dirname(new_handover), exist_ok=True)
+            with open(new_handover, "w", encoding="utf-8") as fh:
+                fh.write(handover_text)
+        run_spawn(plan)
+        record_message(
+            args.sender, "all", "update",
+            f"Swapped heads: {plan['name']} ({new_id}) is starting in a new terminal and takes over from {old}.",
+            details={"swap": True, "old": old, "new": new_id, "kind": kind, "steps": steps,
+                     "handover": os.path.relpath(new_handover, base) if new_handover else None},
+        )
+    except (ValueError, subprocess.SubprocessError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps({"swapped": old, "new": new_id, "steps": steps}, indent=2))
+    return 0
+
+
 def cmd_log(args: argparse.Namespace) -> int:
     entries = read_log()
     if args.since is not None:
@@ -1187,6 +1377,60 @@ def write_whisper_settings(update: dict) -> dict:
     return settings
 
 
+def read_transcripts() -> list[dict]:
+    try:
+        with open(TRANSCRIPTS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [
+        e for e in data
+        if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("text"), str)
+    ][:MAX_TRANSCRIPTS]
+
+
+def _write_transcripts(entries: list[dict]) -> None:
+    tmp = f"{TRANSCRIPTS_FILE}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(entries[:MAX_TRANSCRIPTS], fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, TRANSCRIPTS_FILE)
+
+
+def add_transcript(text: str) -> dict:
+    entry = {"id": secrets.token_hex(8), "timestamp": now_iso(), "text": text}
+    with BridgeLock():
+        _write_transcripts([entry] + read_transcripts())
+    return entry
+
+
+def change_transcripts(action: str, entry_id: str = "", text: str | None = None) -> list[dict]:
+    """Edit, delete, or clear saved transcripts (BC-051). Returns the new list."""
+    with BridgeLock():
+        entries = read_transcripts()
+        if action == "clear":
+            entries = []
+        elif action in ("update", "delete"):
+            if not any(e["id"] == entry_id for e in entries):
+                raise ValueError("transcript not found")
+            if action == "delete":
+                entries = [e for e in entries if e["id"] != entry_id]
+            else:
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError("text must be a non-empty string")
+                for e in entries:
+                    if e["id"] == entry_id:
+                        e["text"] = text.strip()
+                        e["edited_at"] = now_iso()
+        else:
+            raise ValueError("action must be update, delete, or clear")
+        _write_transcripts(entries)
+        return entries
+
+
 def whisper_ssl_context() -> ssl.SSLContext:
     """Verify HTTPS with certifi when present, else the macOS/system CA bundle.
 
@@ -1349,6 +1593,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
             if parsed.path == "/api/whisper-settings":
                 self._json(public_whisper_settings(read_whisper_settings()))
                 return
+            if parsed.path == "/api/transcripts":
+                self._json(read_transcripts())
+                return
             if parsed.path == "/api/log":
                 qs = parse_qs(parsed.query)
                 try:
@@ -1420,7 +1667,24 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 except (ValueError, binascii.Error) as exc:
                     self._json({"error": str(exc)}, code=400)
                     return
-                self._json({"text": text})
+                entry = add_transcript(text) if text.strip() else None
+                self._json({"text": text, "transcript": entry})
+                return
+            if parsed.path == "/api/transcripts":
+                payload, err = self._read_json(200_000)
+                if err:
+                    self._json({"error": err}, code=400)
+                    return
+                try:
+                    entries = change_transcripts(
+                        str(payload.get("action") or ""),
+                        str(payload.get("id") or ""),
+                        payload.get("text"),
+                    )
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                self._json(entries)
                 return
             if parsed.path == "/api/clear":
                 payload, err = self._read_json(20_000)
@@ -1567,6 +1831,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_clean.add_argument("--tmp", action="store_true", help="Empty tmp/")
     p_clean.add_argument("--yes", action="store_true", help="Delete (default lists only)")
     p_clean.set_defaults(func=cmd_clean)
+
+    def add_spawn_options(p):
+        p.add_argument("--name", default=None, help="Display name, e.g. 'Amelia (story 7.3)'")
+        p.add_argument("--kind", default=None, help="Role kind (fixer, tester, orchestrator, sys-admin, ...)")
+        p.add_argument("--workspace", default=None, help="Folder the new agent works in (default: cwd)")
+        p.add_argument("--terminal", default="terminal", choices=TERMINAL_APPS)
+        p.add_argument("--permission-mode", default=None, help="Passed to claude --permission-mode")
+        p.add_argument("--from", dest="sender", default="orchestrator",
+                       help="Who does it: orchestrator, sys-admin, or user")
+        p.add_argument("--dry-run", action="store_true", help="Print the plan; change nothing")
+
+    p_spawn = sub.add_parser("spawn", help="Open a new terminal with a fresh Claude agent that joins this chat")
+    p_spawn.add_argument("participant", help="Participant id for the new agent, e.g. fixer-7.3")
+    p_spawn.add_argument("--handover", default=None, help="Absolute path of a handover file for it to read")
+    add_spawn_options(p_spawn)
+    p_spawn.set_defaults(func=cmd_spawn)
+
+    p_swap = sub.add_parser("swap", help="Swap heads: replace a participant with a fresh agent")
+    p_swap.add_argument("old", help="Participant id to replace")
+    p_swap.add_argument("--new-id", default=None, help="Id for the new agent (default: same id)")
+    p_swap.add_argument("--handover", default=None, help="Handover file inside the bridge dir")
+    p_swap.add_argument("--keep-messages", action="store_true", help="Kick only; do not clear its messages")
+    p_swap.add_argument("--clean", action="store_true", help="Delete artifacts/<old>/ after keeping the handover")
+    add_spawn_options(p_swap)
+    p_swap.set_defaults(func=cmd_swap)
 
     p_log = sub.add_parser("log", help="Print log entries as JSONL")
     p_log.add_argument("--tail", type=int, default=20)

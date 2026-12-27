@@ -53,15 +53,52 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
-- [ ] **BC-049** — Paste the voice transcript at the cursor, not at the end of the message
+## Done tickets
+
+- [x] **BC-053** — Remember the sidebar width and composer height across reloads
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 664, bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** Resizing the participants sidebar or the composer is lost on reload, even though the page tries to save them.
+  - **Suggestion:** Remember both sizes in localStorage for this host and port, and restore them on reload.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-27 (bridge seq 664). Cause: sizes were saved under a key with the chat session in it, but read at page load before the session was known, so the page looked up the `default` key and found nothing.
+  - **Resolved:** 2026-12-27 — sys-admin — Keys are now `bmad-comms-layout-sidebar` and `bmad-comms-layout-composer` (localStorage is already per host:port; file:// pages add the server port). Old session-keyed sizes are read once as a fallback. A cancelled drag also saves.
+
+- [x] **BC-052** — Copy-to-clipboard runs even when the checkbox is off
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 664, bridge session 261224-course-subscription)
+  - **Area:** comms.html
+  - **Problem:** The owner unticked **Copy transcript to the clipboard**, but the next transcript was still copied.
+  - **Suggestion:** Respect the checkbox.
+  - **Evidence / context:** User report to sys-admin on 2026-12-27 (bridge seq 664). The saved `.whisper_settings.json` still had `copyToClipboard: true`: the checkboxes only took effect after **Save settings**, which is easy to miss.
+  - **Resolved:** 2026-12-27 — sys-admin — The **Paste** and **Copy** checkboxes now update the page's settings and save to the server the moment they change, and the hint says so. **Save settings** is still used for the API key and hotkeys.
+
+- [x] **BC-051** — Keep the last 100 transcriptions in the recording settings panel, with copy and edit
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 664, bridge session 261224-course-subscription)
+  - **Area:** comms.html | bridge.py
+  - **Problem:** Transcripts are pasted or copied once and then lost. The owner wants the last 100, like Whisper Desktop, on the right side of the settings panel, with buttons to copy and edit them.
+  - **Suggestion:** Store each transcript, list the last 100 on the right of the settings panel (the form does not need the full width), and give each Copy and Edit buttons, inspired by the whisper_desktop repository's history list.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-27 (bridge seq 664). Reference: `/Users/vadimfattakhov/Coding/whisper_desktop/src/renderer/src/components/HistoryList.tsx`.
+  - **Resolved:** 2026-12-27 — sys-admin — `/api/transcribe` now saves each non-empty transcript to `<BRIDGE_DIR>/.transcripts.json` (0600, newest first, capped at 100). `GET /api/transcripts` lists them and `POST /api/transcripts` handles `update`, `delete` and `clear`. The settings panel is two columns: the form on the left, **Last 100 transcriptions** on the right with date, text, **Copy** (shows ✓ Copied), **Insert** at the cursor, **Edit** (inline; Cmd/Ctrl+Enter saves, Esc cancels) and **Delete**, plus **Clear all** with a confirm. It stacks to one column on narrow screens. New file `scripts/comms/js/14-transcript-history.js`; the dropdown and start files moved to 15 and 16.
+
+- [x] **BC-050** — Swap heads: the orchestrator replaces a full-context agent with a fresh one in a new terminal
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 664, bridge session 261224-course-subscription)
+  - **Area:** SKILL.md | PROTOCOL.template.md | bridge.py | commands/bmad-comms.md
+  - **Problem:** Agents fill their context on long work (mostly Amelia, sometimes the tester, sys-admin, or the orchestrator itself) and then slow down. There is no way for the orchestrator to start a fresh agent itself, kick and clear the old one, clean its folder, and hand the work over, and no way to judge how full another agent's context is.
+  - **Suggestion:** Let the orchestrator open a new terminal, start Claude with `/bmad-comms` as its first prompt so it joins the chat, then kick and clear the old agent, clean its folder, and pass a handover. Let it decide from the agents' context or at story or epic boundaries, and let it swap itself. Give the owner a keyword such as `swap heads` to control it.
+  - **Evidence / context:** User instruction to sys-admin on 2026-12-27 (bridge seq 664), after sys-admin confirmed at seq 662 that osascript can open Terminal or iTerm and run `claude` with a first prompt.
+  - **Resolved:** 2026-12-27 — sys-admin — New `bridge.py spawn <id>` builds a `cd <workspace> && claude -n <name> '/bmad-comms <role> --id <id> ... --bridge-dir <B>'` command and runs it in a new Terminal or iTerm window through osascript (`--dry-run` prints it). `bridge.py swap <old> --new-id <new> --handover <file> --clean` copies the handover to `artifacts/<new>/HANDOVER.md`, clears the old participant (kicking it first if online; `--keep-messages` only kicks), deletes `artifacts/<old>/`, spawns the new agent with the handover path in its prompt, and posts a chat note. Self-swap spawns the successor only, then the orchestrator runs `leave`. SKILL and PROTOCOL add a **Swap heads** section: owner keywords `swap heads`, `swap heads on` (default), `swap heads off`; `details.context` self-reports; default boundaries per role; the handover steps. Tested with dry runs, compiled AppleScript for both apps, and a real swap with a stand-in osascript.
+
+- [x] **BC-049** — Paste the voice transcript at the cursor, not at the end of the message
   - **Date:** 2026-12-27
   - **Source:** user (bridge seq 611, bridge session 261224-course-subscription)
   - **Area:** comms.html
   - **Problem:** With text already in the message box (for example two paragraphs with blank lines between them) and the cursor placed between them, stopping a recording pastes the transcript at the end of the text instead of at the cursor. `finishRecording` always appends: `input.value = input.value ? `${input.value.trim()} ${text}` : text`, which also trims the existing text.
   - **Suggestion:** Insert the transcript at the textarea's caret (or replace the selected text), add a space only where the transcript would touch a word, keep the rest of the text, including blank lines, unchanged, and leave the caret right after the inserted text.
   - **Evidence / context:** User instruction to sys-admin on 2026-12-27 (bridge seq 611).
-
-## Done tickets
+  - **Resolved:** 2026-12-27 — sys-admin — New `insertAtCursor` in `scripts/comms/js/13-recording.js` inserts the transcript at the caret or over the selection, adds a space only next to a word, keeps blank lines and the rest of the text as typed, and leaves the caret after the transcript.
 
 - [x] **BC-048** — Add a Clear participant action, and kick only the card that was right-clicked
   - **Date:** 2026-12-26

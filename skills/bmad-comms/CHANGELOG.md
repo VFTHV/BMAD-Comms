@@ -2,6 +2,22 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-050, BC-051, BC-052, BC-053
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-050, BC-051, BC-052, BC-053
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/comms/index.html`, `skills/bmad-comms/scripts/comms/partials/composer.html`, `skills/bmad-comms/scripts/comms/css/recording.css`, `skills/bmad-comms/scripts/comms/js/12-layout.js`, `skills/bmad-comms/scripts/comms/js/13-recording.js`, `skills/bmad-comms/scripts/comms/js/14-transcript-history.js` (new), `skills/bmad-comms/scripts/comms/js/15-to-dropdown.js` and `16-start.js` (renamed from 14 and 15), `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Swap heads, transcript history, clipboard toggle fix, remembered layout
+- **Body:** **BC-050:** `bridge.py spawn` opens a new Terminal or iTerm window (osascript) running `claude -n <name>` with `/bmad-comms <role> --id <id> --bridge-dir <B>` as its first prompt, so the new agent joins by itself. `bridge.py swap` keeps the handover, clears or kicks the old participant, can delete its artifact folder, spawns the successor with the handover path, and posts a chat note; self-swap spawns only, then `leave`. Both have `--dry-run`, `--terminal`, `--permission-mode` and `--workspace`. SKILL and PROTOCOL document owner keywords (`swap heads`, `swap heads on`, `swap heads off`), `details.context` self-reports, and default swap points. **BC-051:** transcripts are saved server-side in `.transcripts.json` (0600, last 100) with `GET/POST /api/transcripts`. The settings panel shows them on the right with Copy, Insert, Edit, Delete and Clear all. **BC-052:** the Paste and Copy checkboxes apply and save on change. **BC-053:** layout sizes use host:port-scoped keys that are known at load, so they restore after a reload.
+
+## 2026-12-27 — BC-049
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-049
+- **Files:** `skills/bmad-comms/scripts/comms/js/13-recording.js`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Voice transcript pastes at the cursor
+- **Body:** `finishRecording` used to append the transcript to the end and trim the existing text. The new `insertAtCursor` reads the textarea's `selectionStart`/`selectionEnd`, which the textarea keeps while the record button has focus. It inserts the transcript there, or replaces the selection, adds a space only where the transcript would touch a non-space character, and puts the caret right after it. Headless Chromium checks passed for a caret between paragraphs (blank lines kept), mid-text, a replaced selection, an empty box, and the end of the text, with no console errors.
+
 ## 2026-12-26 — BC-044, BC-046, BC-047, BC-048
 
 - **Date:** 2026-12-26

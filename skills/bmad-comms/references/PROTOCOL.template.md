@@ -163,6 +163,30 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 
 **Clear (remove a participant):** `bridge.py clear <participant-id> --from <orchestrator|sys-admin|user>` (or right-click a card and choose **Clear** in the chat page) removes that participant from the roster and deletes every message it sent, plus kicks aimed at exactly that id. A participant that is still online is kicked first, and that kick stays in the log so its listener stops. Clear appends one `clear` record (`to: user`, `details.removed_seqs`) that open chat pages use to drop the removed messages; `wait` never returns `clear` records. Other messages keep their seq numbers.
 
+## Swap heads (fresh agents in new terminals)
+
+Long sessions fill an agent's context, and a full context makes an agent slow and forgetful. The orchestrator keeps the work moving by replacing a tired agent with a fresh one ("swapping heads"). `bridge.py spawn` opens a new Terminal or iTerm window, starts `claude` there with `/bmad-comms <role> --id <new-id> ...` as its first prompt, and the new agent joins this chat by itself. It cannot open a terminal inside the Cursor IDE window. macOS asks the owner once to let the terminal control Terminal or iTerm.
+
+**Owner keywords** (the owner decides; the orchestrator follows):
+- `swap heads` (optionally naming a role, e.g. `swap heads fixer`) means swap now.
+- `swap heads on` (the default) lets the orchestrator swap on its own at the points below.
+- `swap heads off` means never swap without asking the owner first.
+Carry the current setting into every orchestrator handover.
+
+**When to swap.** Agents cannot read each other's context, so the orchestrator judges from two signals:
+1. Self-reports: every `fix_done`, `passed` and `session_done` from a long-running agent includes `details.context` with its own estimate (`low`, `medium`, `high`, or a percent if its status line shows one). An agent whose context feels heavy says so.
+2. Workload: how many stories, retests or long investigations the agent has handled since it joined.
+Default boundaries: swap Amelia (fixer) between stories, or mid-story when she reports `high`. Swap the tester between epics or when it reports `high`. Swap sys-admin when it reports `high`. Never swap in the middle of an unfinished edit, test run, or merge.
+
+**How to swap another agent:**
+1. Ask the agent for a handover: `send --to <old-id> --status instruction --action handover --message "Write your handover to artifacts/<old-id>/<task>/HANDOVER.md: state, files, branch, what is left, open questions. Then send session_done."` Wait for its `session_done`.
+2. Run `bridge.py swap <old-id> --new-id <new-id> --name "<Name (task)>" --handover artifacts/<old-id>/<task>/HANDOVER.md --clean --workspace <worktree>`. This clears the old participant (kicking it first if it is still online), deletes `artifacts/<old-id>/` after copying the handover to `artifacts/<new-id>/HANDOVER.md`, and spawns the new agent with the handover path in its first prompt. Add `--keep-messages` to kick without clearing, `--terminal iterm` for iTerm, `--permission-mode <mode>` to start the new session in that mode, and `--dry-run` to print the plan.
+3. When the new agent joins, send it its next `instruction` as usual.
+
+**Swapping the orchestrator itself:** write your own handover (including the swap-heads setting, open PRs, who is doing what, and the owner's pending decisions) to `artifacts/orchestrator/HANDOVER.md`, run `bridge.py swap orchestrator --from orchestrator --handover artifacts/orchestrator/HANDOVER.md --workspace <worktree>`, then immediately run `bridge.py leave --as orchestrator` and stop listening. The successor joins as `orchestrator`.
+
+Use a new participant id per task (`fixer-7.3`) so the sidebar shows which Amelia did what.
+
 ## Mid-task delivery, interruption, and handover
 
 `wait` normally returns only at turn boundaries. For long tasks:
@@ -185,6 +209,8 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send \
 - type a message as `from: user`, choosing one or more recipients in the compact **To** dropdown — a trigger button showing the selected recipients inline (wrapping, comma-joined) that opens a checkbox popover (`all agents` is exclusive) and closes on outside click/Esc/`ArrowDown` toggle — plus the type/status (including urgent `interrupt`/`pause`/`redirect` and `kick` to disconnect a role);
 - attach images via the **Attach image** icon (tooltip `Attach image`), clipboard paste (Ctrl/Cmd+V anywhere on the page), or drag-and-drop of image files anywhere over the page (drag-over overlay; Finder/OS/screenshot tools/Cursor) — pending images show as ~120px preview cards with name and remove button; uploads go to `POST /api/attach`, are stored under `<BRIDGE_DIR>/attachments/`, shown as clickable thumbnails (click to enlarge), and recorded in `attachments` (5 MB max each, up to 5 per message; png/jpeg/gif/webp; local temp files only — no secrets);
 - record voice from the bordered recording card immediately to the right of **Attach image**: idle shows a record icon; recording shows stop with pause on the right, cancel, and an `mm:ss` timer; paused shows play/resume. Tooltips: `Start recording`, `Stop recording`, `Pause recording`, `Resume recording`, `Cancel and discard this recording`. The gear icon (`Recording settings`) opens the settings panel and fills; clicking it again closes the panel and unfills. Start, stop, paste, and cancel play distinct short cues. Escape still cancels. Default page hotkeys remain `Control+R` and `Control+P`;
+- when a recording is transcribed, the text goes in at the message box's cursor (or replaces the selection), not at the end. The **Paste** and **Copy to clipboard** checkboxes apply and save as soon as they change. The settings panel's right side lists the **last 100 transcriptions** (stored in `<BRIDGE_DIR>/.transcripts.json`, this machine only), each with **Copy**, **Insert** (at the cursor), **Edit** (Cmd/Ctrl+Enter saves, Esc cancels) and **Delete**, plus **Clear all**;
+- the participants sidebar width and the composer height are remembered in this browser for this host and port, and restored on reload;
 - drag a file from the Cursor IDE explorer into the chat to append its local path as plain text (path reference only; no upload/copy); non-image files dropped alongside images still append their paths;
 - see message links rendered as clickable blue underlined links (http/https and `[text](url)` markdown);
 - see sent/delivered/seen receipts: grey single `✓` = sent, muted single `✓` = delivered/listening, blue double `✓✓` = seen/processed (hover for per-role details; driven by each recipient's `last_seq`).
@@ -232,6 +258,8 @@ python3 "{{BRIDGE_DIR}}/bridge.py" send --from orchestrator --to PARTICIPANT_ID 
 python3 "{{BRIDGE_DIR}}/bridge.py" clear PARTICIPANT_ID --from orchestrator
 python3 "{{BRIDGE_DIR}}/bridge.py" clean --role fixer --task STORY          # dry run: lists files
 python3 "{{BRIDGE_DIR}}/bridge.py" clean --role all --screenshots --tmp --yes  # deletes
+python3 "{{BRIDGE_DIR}}/bridge.py" spawn fixer-7.3 --kind fixer --name "Amelia (story 7.3)" --workspace "{{WORKSPACE}}" --dry-run
+python3 "{{BRIDGE_DIR}}/bridge.py" swap fixer-7.2 --new-id fixer-7.3 --name "Amelia (story 7.3)" --handover artifacts/fixer-7.2/story-7.2/HANDOVER.md --clean --workspace "{{WORKSPACE}}"
 ```
 
 ## Global slash commands
