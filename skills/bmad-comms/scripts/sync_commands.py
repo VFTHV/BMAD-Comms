@@ -41,6 +41,7 @@ def sync_commands(
         "ok": [],
         "missing": [],
         "conflicts": [],
+        "identical": [],
         "stale": [],
         "errors": [],
     }
@@ -77,12 +78,14 @@ def sync_commands(
                     same = dst.read_bytes() == src.read_bytes()
                 except OSError:
                     same = False
-                detail = (
-                    "existing non-symlink copy has identical content; not replaced"
-                    if same
-                    else "existing non-symlink copy differs (stale); not overwritten"
-                )
-                result["conflicts"].append((src.name, detail))
+                if same:
+                    result["identical"].append(
+                        (src.name, "existing non-symlink copy has identical content; not replaced")
+                    )
+                else:
+                    result["conflicts"].append(
+                        (src.name, "existing non-symlink copy differs (stale); not overwritten")
+                    )
             continue
 
         if check_only:
@@ -108,7 +111,13 @@ def sync_commands(
     return result
 
 
-def print_report(result: dict, *, dry_run: bool = False, check_only: bool = False) -> int:
+def print_report(
+    result: dict,
+    *,
+    dry_run: bool = False,
+    check_only: bool = False,
+    show_identical: bool = True,
+) -> int:
     for error in result.get("errors", []):
         print(f"error: {error}", file=sys.stderr)
     for name in result.get("linked", []):
@@ -119,14 +128,21 @@ def print_report(result: dict, *, dry_run: bool = False, check_only: bool = Fals
         print(f"missing {name} (not linked in {result['claude_dir']})")
     for name, detail in result.get("conflicts", []):
         print(f"WARN {name}: {detail}")
+    if show_identical:
+        for name, detail in result.get("identical", []):
+            print(f"WARN {name}: {detail}")
     for name, detail in result.get("stale", []):
         print(f"WARN stale {name}: {detail}")
     if not result.get("linked") and not result.get("would_link") and not result.get("missing"):
-        if not result.get("conflicts") and not result.get("stale") and not result.get("errors"):
-            print(f"commands in sync ({len(result.get('ok', []))} linked)")
+        shown_identical = show_identical and result.get("identical")
+        if not result.get("conflicts") and not result.get("stale") and not result.get("errors") and not shown_identical:
+            in_sync = len(result.get("ok", [])) + len(result.get("identical", []))
+            print(f"commands in sync ({in_sync})")
     if result.get("errors"):
         return 2
-    if check_only and (result.get("missing") or result.get("conflicts") or result.get("stale")):
+    if check_only and (
+        result.get("missing") or result.get("conflicts") or result.get("identical") or result.get("stale")
+    ):
         return 1
     return 0
 
