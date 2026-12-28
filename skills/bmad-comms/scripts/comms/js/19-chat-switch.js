@@ -1,11 +1,10 @@
-// BC-083: under the hub (/c/<folder>/) the page lists every chat: a menu
-// next to the title on desktop, a "Chats" list in the drawer on phone. The
-// switcher stays hidden on a chat server's own page and on a file:// page.
+// BC-083, #86: the chat name in the header is a chip. Under the hub
+// (/c/<folder>/) it opens a dropdown listing every chat, on desktop and phone
+// alike. On a chat server's own page or a file:// page it stays a plain chip
+// with no arrow.
 const chatSwitch = $("chatSwitch");
 const chatSwitchButton = $("chatSwitchButton");
 const chatSwitchMenu = $("chatSwitchMenu");
-const drawerChats = $("drawerChats");
-const drawerChatList = $("drawerChatList");
 
 const chatAgo = (iso) => {
   const t = Date.parse(iso || "");
@@ -37,7 +36,7 @@ if (HUB_BASE !== null) {
   const chatItemHtml = (chat) =>
     `<a class="chat-item" href="${esc(hubHref(chat.path))}"${chat.id === HUB_CHAT_ID ? ' aria-current="page"' : ""}>` +
     `<span class="dot ${chatDotClass(chat)}"></span>` +
-    `<span class="chat-item-text"><span class="chat-item-title">${esc(chat.title)}</span>` +
+    `<span class="chat-item-text"><span class="chat-item-title">${esc(chat.branch || chat.title)}</span>` +
     `<span class="chat-item-meta"><span>${esc(chatActivity(chat))}</span><span>${esc(chatAgo(chat.last_message_at))}</span></span></span></a>`;
   const renderChats = (chats) => {
     const html = chats.map(chatItemHtml).join("") +
@@ -45,7 +44,6 @@ if (HUB_BASE !== null) {
     if (html === lastChatsHtml) return;
     lastChatsHtml = html;
     chatSwitchMenu.innerHTML = html;
-    drawerChatList.innerHTML = html;
   };
   const loadChats = async () => {
     try {
@@ -54,9 +52,12 @@ if (HUB_BASE !== null) {
       const data = await res.json();
       if (!data || data.hub !== true || !Array.isArray(data.chats)) return;
       renderChats(data.chats);
-      chatSwitch.hidden = false;
-      drawerChats.hidden = false;
-    } catch { /* no hub answered: keep the switcher hidden */ }
+      if (chatSwitchButton.disabled) {
+        chatSwitchButton.disabled = false;
+        chatSwitchButton.setAttribute("aria-expanded", "false");
+        chatSwitchButton.title = "Switch chat";
+      }
+    } catch { /* no hub answered: keep the chip plain */ }
   };
   const setChatMenu = (open) => {
     chatSwitchMenu.hidden = !open;

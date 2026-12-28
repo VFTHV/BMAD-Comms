@@ -187,6 +187,9 @@ const insertAtCursor = (text) => {
   const caret = before.length + lead.length + text.length;
   input.focus();
   input.setSelectionRange(caret, caret);
+  // #87: setting .value fires no input event; without one the phone box
+  // stays one line high and the draft is not saved until the next keystroke.
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
 const finishRecording = async () => {
