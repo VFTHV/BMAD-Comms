@@ -358,24 +358,24 @@ def discover_bridge(
     }
 
 
-OPEN_TICKET_RE = re.compile(r"^- \[ \] \*\*(BC-\d+)\*\*\s*[—-]\s*(.+?)\s*$")
+ISSUES_REPO = "VFTHV/BMAD-Comms"
 
 
-def open_tickets(skill_dir: str) -> str:
-    """Open SUGGESTIONS.md tickets as `BC-NNN title; ...` (BC-071), so joining
-    agents see what is open without reading the file."""
+def open_tickets() -> str:
+    """Open GitHub issues of the skill repo as `#N title; ...`, so joining
+    agents see what is open without browsing GitHub."""
     try:
-        with open(os.path.join(skill_dir, "SUGGESTIONS.md"), encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError:
-        return "none"
-    _, _, section = text.partition("\n## Open tickets")
-    found = []
-    for line in section.splitlines():
-        match = OPEN_TICKET_RE.match(line)
-        if match:
-            found.append(f"{match.group(1)} {match.group(2)}")
-    return "; ".join(found) or "none"
+        out = subprocess.run(
+            ["gh", "issue", "list", "-R", ISSUES_REPO, "--state", "open", "--limit", "50",
+             "--json", "number,title"],
+            capture_output=True, text=True, timeout=10,
+        )
+        issues = json.loads(out.stdout) if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        issues = None
+    if issues is None:
+        return f"unknown (gh unavailable; see https://github.com/{ISSUES_REPO}/issues)"
+    return "; ".join(f"#{i['number']} {i['title']}" for i in issues) or "none"
 
 
 # BC-080: what Cursor and Claude Code load into every agent before the chat
@@ -668,7 +668,7 @@ def main() -> int:
     print(f"server_url=http://127.0.0.1:{port}")
     print(f"server_port={port}")
     print(f"server_reused={'1' if reused else '0'}")
-    print(f"open_tickets={open_tickets(skill_dir)}")
+    print(f"open_tickets={open_tickets()}")
     print_startup_load(workspace, skill_dir)
     archived = subprocess.run([sys.executable, bridge_py, "archive"], capture_output=True, text=True)
     if archived.stdout.strip():

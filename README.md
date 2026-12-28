@@ -7,7 +7,6 @@ Runs the BMAD method as a team of agents in one shared chat: a branch-scoped fil
 The installable skill is `skills/bmad-comms/`:
 
 - `SKILL.md` — short core instructions every agent loads to join and talk
-- `SUGGESTIONS.md` — open tickets only; built tickets are deleted (see `CHANGELOG.md` and git history)
 - `CHANGELOG.md` — technical history of skill and chat changes
 - `commands/bmad-comms.md` — global slash-command definition (a short pointer to `SKILL.md`)
 - `references/` — read only when needed: `managing-agents.md`, `maintaining.md`, `remote-access.md`, and the `PROTOCOL.md` and `TESTER_PROMPT.md` templates
@@ -17,24 +16,22 @@ The landing page (https://bmad-comms.netlify.app) lives in `site/`, a small Reac
 
 ## Source of truth
 
-This repo is the single source of truth. Author suggestions and builds in `skills/bmad-comms/`. Installed copies under `~/.agents/skills/bmad-comms` are runtime installs.
+This repo is the single source of truth. Tickets are [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues); builds happen in `skills/bmad-comms/`. Installed copies under `~/.agents/skills/bmad-comms` are runtime installs.
 
 Pushing `main` is the publish. There is no separate deploy.
 
 ## Git workflow
 
-Log suggestions on `main`. Build suggestion work on a branch.
+Tickets are GitHub issues; the issue number is the ticket id (#1 to #84 are the old BC-001 to BC-084 from the retired `SUGGESTIONS.md`). Build on a branch.
 
-**Log a suggestion**
-1. Stay on `main` and edit `skills/bmad-comms/SUGGESTIONS.md`.
-2. Commit and push `main`. Suggestion logs go directly to `main`.
+**Log a ticket:** `gh issue create -R VFTHV/BMAD-Comms --title "..." --body "..."` (Source, Area, Problem, Suggestion, Evidence). The repo is public, so no secrets.
 
-**Build a suggestion**
+**Build a ticket**
 1. Update local `main`.
 2. Branch from `main` as `YYMMDD-short-name`.
-3. Implement the ticket in `skills/bmad-comms/`, add a `CHANGELOG.md` entry, and delete the ticket from `SUGGESTIONS.md`.
-4. Commit and push the branch.
-5. Merge the branch into `main` and push `main`.
+3. Implement it in `skills/bmad-comms/` and add a `CHANGELOG.md` entry listing the issues (`#83`).
+4. Commit with `Closes #N` and push the branch.
+5. Merge the branch into `main` and push `main`; GitHub closes the issues.
 6. Refresh the install with `npx skills update bmad-comms -g`.
 
 ## Install

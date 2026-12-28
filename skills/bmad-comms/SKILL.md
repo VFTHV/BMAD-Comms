@@ -36,7 +36,7 @@ The orchestrator and Amelia follow the BMAD skills installed in the project (`bm
 
 **Keep your context small.** Read only this file to join. The files under `references/` are read only when the task needs them:
 - `references/managing-agents.md`: spawn, kick, clear, swap heads (orchestrator, or anyone asked to do these).
-- `references/maintaining.md`: changing this skill, suggestions and builds, install, chat page source (sys-admin).
+- `references/maintaining.md`: changing this skill, tickets (GitHub issues) and builds, install, chat page source (sys-admin).
 - `references/remote-access.md`: opening the chat on a phone via Tailscale.
 - `<BRIDGE_DIR>/PROTOCOL.md`: full bridge and CLI reference. Look things up in it; do not read it whole.
 
@@ -52,7 +52,7 @@ The orchestrator and Amelia follow the BMAD skills installed in the project (`bm
 - No role given: infer it from this chat (planning and coordination → orchestrator; story code → dev; browser QA → tester; skill, chat page, servers, environment → sys-admin). If unclear, use orchestrator and say so.
 - `--name` sets the display name. Default names: `Orchestrator`, `Amelia (developer)`, `Nora (browser tester)`, `Felix (sysadmin)`. Amelia shows her story: `Amelia (story 3.2)`. To change a name later without rejoining, use `bridge.py rename <id> --name "..."`. `--id dev-3.2` makes a second Amelia a separate participant; add `--kind dev` when the id differs from the kind.
 - `--reset` (or `--force`) starts a fresh conversation; only when the user explicitly asks.
-- `--build` implements every open suggestion ticket (see `references/maintaining.md`).
+- `--build` implements every open ticket (GitHub issue; see `references/maintaining.md`).
 
 Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives a restart), session `bmad-comms-<sanitized-branch>`, name from the role. Older chats in `/tmp` keep working where they are; their chat server copies the log, roster and handovers to `~/.bmad-comms/archive/<folder>/` every minute (`bridge.py archive` does it now).
 
@@ -69,7 +69,7 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
    python3 ~/.agents/skills/bmad-comms/scripts/setup_comms.py --bridge-dir "<BRIDGE_DIR>" --workspace "<WORKSPACE>" --session "<SESSION>"
    ```
    It prints `server_url=`, `state_existed=`, `artifacts_dir=`, `open_tickets=` and `startup_load=` (estimated tokens Cursor and Claude load into every agent before the chat, largest files in `startup_load_top=`). If it prints `startup_load_warning=`, tell the owner which large files could load on demand instead. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
-4. **Open suggestion tickets:** if `open_tickets` is not `none` and `--build` was not given, tell the user the ids and titles and ask whether to implement any. Do not open `SUGGESTIONS.md` for this. With `--build`, follow `references/maintaining.md`.
+4. **Open tickets:** if `open_tickets` is not `none` and `--build` was not given, tell the user the ids and titles and ask whether to implement any. They are GitHub issues on the skill repo; `open_tickets` already lists them. With `--build`, follow `references/maintaining.md`.
 5. **Join and announce:**
    ```bash
    python3 "<BRIDGE_DIR>/bridge.py" join --as "<ROLE_OR_ID>" --name "<NAME>" --workspace "<WORKSPACE>" --status listening [--kind <kind>]

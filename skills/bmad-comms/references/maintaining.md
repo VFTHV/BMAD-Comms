@@ -1,10 +1,10 @@
 # Maintaining bmad-comms (SysAdmin)
 
-Read this when you change the skill itself, log or build a suggestion, or fix the chat page, install or command links.
+Read this when you change the skill itself, log or build a ticket (a GitHub issue), or fix the chat page, install or command links.
 
 ## Source of truth and install
 
-The git repo is the single source of truth: [VFTHV/BMAD-Comms](https://github.com/VFTHV/BMAD-Comms), local checkout `/Users/vadimfattakhov/Coding/BMAD-Comms`. The installable skill lives at `skills/bmad-comms/`. Suggestions, builds, commits, and pushes happen in that repo. Installed copies under `~/.agents/skills/bmad-comms` are the runtime install.
+The git repo is the single source of truth: [VFTHV/BMAD-Comms](https://github.com/VFTHV/BMAD-Comms), local checkout `/Users/vadimfattakhov/Coding/BMAD-Comms`. The installable skill lives at `skills/bmad-comms/`. Tickets are [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) on that repo; builds, commits, and pushes happen in it. Installed copies under `~/.agents/skills/bmad-comms` are the runtime install.
 
 Pushing `main` is the publish. There is no separate deploy. Install or refresh the user-wide copy with the Skills CLI:
 
@@ -26,35 +26,37 @@ Use `-g` so the skill lands in `~/.agents/skills/` for every project. After inst
 - `SKILL.md`: what every agent needs to join and talk. Keep it short: every agent loads all of it.
 - `references/`: read only when needed. `managing-agents.md` (spawn, kick, clear, swap heads), `remote-access.md` (phone access), this file, and the `PROTOCOL.template.md` and `TESTER_PROMPT.template.md` that setup renders into each bridge.
 - `commands/bmad-comms.md`: the Claude slash command, a short pointer to SKILL.md.
-- `SUGGESTIONS.md`: open tickets only. `CHANGELOG.md`: what landed.
+- `CHANGELOG.md`: what landed. Tickets are GitHub issues; `SUGGESTIONS.md` is retired.
 - `scripts/`: `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, and `comms/` (chat page source).
 
 **Chat page source:** the chat UI is authored as small files in `scripts/comms/`: `index.html` (page shell), `partials/*.html` (markup by area), `css/*.css` (styles by area) and `js/*.js` (script by concern, in load order). `scripts/build_comms.py` pastes them into one self-contained page, and `setup_comms.py` writes it to `<BRIDGE_DIR>/comms.html`. Edit the small files, never a bridge copy. The JS files share one scope inside a single IIFE, so a new file goes into the `@include` list in `index.html` at the right point in the load order.
 
 ## Git workflow
 
-Log suggestions on `main`. Build suggestion work on a branch.
+Tickets are GitHub issues on `VFTHV/BMAD-Comms`; the issue number is the ticket id (issues #1 to #84 are the old BC-001 to BC-084). Build on a branch.
 
-**Log a suggestion**
-1. Stay on `main` and edit `skills/bmad-comms/SUGGESTIONS.md`.
-2. Commit and push `main`. Suggestion logs go directly to `main`.
+**Log a ticket**
+```bash
+gh issue create -R VFTHV/BMAD-Comms --title "<short title>" --body "<body>"
+```
+Body sections, each one short: **Source** (role or chat, bridge seq), **Area** (SKILL.md, setup_comms.py, bridge.py, chat page, PROTOCOL, other), **Problem**, **Suggestion**, **Evidence / context**. No secrets, tokens or private project details: the repo is public.
 
-**Build a suggestion**
+**Build a ticket**
 1. Update local `main`.
 2. Branch from `main` as `YYMMDD-short-name`.
-3. Implement the ticket in `skills/bmad-comms/`, add a `CHANGELOG.md` entry, and delete the ticket from `SUGGESTIONS.md`.
-4. Commit and push the branch.
-5. Merge the branch into `main` and push `main`.
+3. Implement it in `skills/bmad-comms/` and add a `CHANGELOG.md` entry whose **Tickets:** line lists the issues (`#83, #84`).
+4. Commit with `Closes #N` in the message (one per issue), and push the branch.
+5. Merge the branch into `main` and push `main`; GitHub closes the issues. Close any it missed with `gh issue close -R VFTHV/BMAD-Comms N --reason completed`.
 6. Refresh the install with `npx skills update bmad-comms -g`, then rerun setup for live bridges.
 
-## Self-healing suggestions backlog
+## Self-healing backlog
 
-`SUGGESTIONS.md` holds only open tickets. `setup_comms.py` prints `open_tickets=` (id and title of each, or `none`), so joining agents never read the file.
+`setup_comms.py` prints `open_tickets=` with each open issue's number and title (`none` when there are none, `unknown` when `gh` is missing or offline), so joining agents never browse GitHub.
 
-- **On `/bmad-comms`:** if `open_tickets` is not `none`, tell the user, e.g. *"There are unfinished tickets for `/bmad-comms`: BC-023 — <title>. Do you want me to implement any of them?"* Wait for the user's decision; do not implement automatically.
-- **With `--build`:** implement every open ticket in the repo skill, asking instead of guessing incomplete ones, refresh the live bridge copies, and follow the git workflow above.
-- **Logging:** any agent (or the owner) who finds a flaw, bug, gap, outdated instruction, or worthwhile improvement in this command adds it under **Open tickets** using the template and the **Next ID** at the top of the file, then raises the Next ID. Log owner suggestions made in chat too. Mention in your reply that you logged it. Only record issues about `/bmad-comms` itself, not project bugs.
-- **Resolving:** when a ticket is built, add a `CHANGELOG.md` entry and delete the ticket. Git history keeps the rest.
+- **On `/bmad-comms`:** if `open_tickets` is not `none`, tell the user, e.g. *"There are open tickets for `/bmad-comms`: #23 <title>. Do you want me to implement any of them?"* Wait for the user's decision; do not implement automatically.
+- **With `--build`:** implement every open issue in the repo skill, asking instead of guessing incomplete ones, refresh the live bridge copies, and follow the git workflow above.
+- **Logging:** any agent (or the owner) who finds a flaw, bug, gap, outdated instruction, or worthwhile improvement in this command logs an issue as above. Log owner suggestions made in chat too. Mention the issue number in your reply. Only record issues about `/bmad-comms` itself, not project bugs. Without `gh` access to the repo, tell the owner instead.
+- **Resolving:** the merge closes the issue; the `CHANGELOG.md` entry and git history keep the rest.
 
 ## Global slash commands
 
