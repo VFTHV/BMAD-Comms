@@ -45,6 +45,14 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
 
 ## Open tickets
 
+- [ ] **BC-069** — Show each agent's context usage and model on its card
+  - **Date:** 2026-12-27
+  - **Source:** user (bridge seq 998 and 1005, bridge session 261224-course-subscription)
+  - **Area:** bridge.py, comms.html (`js/05-participants.js`)
+  - **Problem:** The owner cannot see how full each agent's context is or which model it runs. Agents only give rough guesses in `details.context`.
+  - **Suggestion:** Add a line under "seen" on each participant card with a progress bar, tokens used out of the window size, the percentage and the model. Collect the numbers automatically so agents do no extra work.
+  - **Evidence / context:** Owner's request at seq 998; approved at seq 1005.
+
 - [ ] **BC-023** — Incomplete owner note: "if the agent has not been ."
   - **Date:** 2026-12-25
   - **Source:** user (bridge seq 146, branch 261225-coupons / bridge session 261224-course-subscription)
