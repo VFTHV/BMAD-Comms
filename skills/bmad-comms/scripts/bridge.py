@@ -18,6 +18,7 @@ import argparse
 import base64
 import binascii
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -2474,8 +2475,9 @@ def nudge_full_contexts(fresh: dict, agents: dict) -> None:
         atomic_write_json(CONTEXT_NUDGED_FILE, nudged)
 
 
-# BC-077/078: the team's memory lives in the workspace, so it outlives the
-# chat. MEMORY.md is short and loaded at join; daily notes are only searched.
+# BC-077/078, #88: the team's memory lives under ~/.bmad-comms, outside the
+# project, so it outlives the chat and never lands in the repository.
+# MEMORY.md is short and loaded at join; daily notes are only searched.
 WORKSPACE_FILE = os.path.join(BASE_DIR, ".workspace")
 MEMORY_FILE_NAME = "MEMORY.md"
 MEMORY_LOAD_CHARS = 4000
@@ -2503,18 +2505,54 @@ def bridge_workspace(fallback: str | None = None) -> str:
     return ""
 
 
+def comms_home() -> str:
+    return os.path.abspath(os.path.expanduser(
+        os.environ.get("BMAD_COMMS_HOME") or os.path.join("~", ".bmad-comms")))
+
+
 def memory_dir(workspace: str) -> str:
-    bmad_output = os.path.join(workspace, "_bmad-output")
-    if os.path.isdir(bmad_output):
-        return os.path.join(bmad_output, "comms")
-    return os.path.join(workspace, ".bmad-comms")
+    """One folder per workspace, under ~/.bmad-comms/memory/ (#88)."""
+    real = os.path.realpath(workspace)
+    digest = hashlib.sha1(real.encode("utf-8")).hexdigest()[:10]
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(real)).strip("-") or "workspace"
+    folder = os.path.join(comms_home(), "memory", f"{name}-{digest}")
+    _migrate_legacy_memory(real, folder)
+    return folder
+
+
+def _legacy_memory_dirs(workspace: str) -> list[str]:
+    return [
+        os.path.join(workspace, "_bmad-output", "comms"),
+        os.path.join(workspace, ".bmad-comms"),
+    ]
+
+
+def _migrate_legacy_memory(workspace: str, folder: str) -> None:
+    """Move memory that older versions wrote into the project (#88)."""
+    if os.path.exists(os.path.join(folder, MEMORY_FILE_NAME)) or os.path.isdir(os.path.join(folder, "memory")):
+        return
+    for legacy in _legacy_memory_dirs(workspace):
+        memory_file = os.path.join(legacy, MEMORY_FILE_NAME)
+        notes = os.path.join(legacy, "memory")
+        if not os.path.isfile(memory_file) and not os.path.isdir(notes):
+            continue
+        os.makedirs(folder, exist_ok=True)
+        if os.path.isfile(memory_file):
+            shutil.move(memory_file, os.path.join(folder, MEMORY_FILE_NAME))
+        if os.path.isdir(notes):
+            shutil.move(notes, os.path.join(folder, "memory"))
+        try:
+            os.rmdir(legacy)
+        except OSError:
+            pass
+        return
 
 
 def print_team_memory(workspace: str) -> None:
     if not workspace:
         return
     path = os.path.join(memory_dir(workspace), MEMORY_FILE_NAME)
-    rel = os.path.relpath(path, workspace)
+    shown = path.replace(os.path.expanduser("~"), "~", 1)
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read().strip()
@@ -2523,9 +2561,9 @@ def print_team_memory(workspace: str) -> None:
     if not text:
         print("memory=none (save a standing rule with: bridge.py remember --core --from <you> \"...\")")
         return
-    print(f"memory={rel} ({len(text)} chars). Team rules and decisions; follow them:")
+    print(f"memory={shown} ({len(text)} chars). Team rules and decisions; follow them:")
     if len(text) > MEMORY_LOAD_CHARS:
-        text = text[:MEMORY_LOAD_CHARS].rstrip() + f"\n... cut at {MEMORY_LOAD_CHARS} chars; the rest is in {rel}"
+        text = text[:MEMORY_LOAD_CHARS].rstrip() + f"\n... cut at {MEMORY_LOAD_CHARS} chars; the rest is in {shown}"
     print(text)
 
 
@@ -2563,7 +2601,7 @@ def cmd_remember(args: argparse.Namespace) -> int:
             if new_file:
                 fh.write(header)
             fh.write(line)
-    print(f"saved={os.path.relpath(path, workspace)}")
+    print(f"saved={path.replace(os.path.expanduser('~'), '~', 1)}")
     if args.core:
         size = os.path.getsize(path)
         if size > MEMORY_LOAD_CHARS:
@@ -2596,7 +2634,8 @@ def cmd_recall(args: argparse.Namespace) -> int:
         for number, line in enumerate(lines, 1):
             lowered = line.lower()
             if line.strip() and all(t in lowered for t in terms):
-                print(f"{os.path.relpath(path, workspace)}:{number}: {line.strip()}")
+                shown = path.replace(os.path.expanduser("~"), "~", 1)
+                print(f"{shown}:{number}: {line.strip()}")
                 hits += 1
                 if hits >= args.limit:
                     print(f"... stopped at {args.limit} matches; add words or raise --limit")
@@ -3809,7 +3848,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_reopen = sub.add_parser("reopen", help="Clear the stopped mark (setup_comms.py runs this)")
     p_reopen.set_defaults(func=cmd_reopen)
 
-    p_remember = sub.add_parser("remember", help="Save a note to the team memory in the workspace")
+    p_remember = sub.add_parser("remember", help="Save a note to the team memory under ~/.bmad-comms")
     p_remember.add_argument("text", help="One line to keep")
     p_remember.add_argument("--from", dest="sender", required=True, help="You")
     p_remember.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)

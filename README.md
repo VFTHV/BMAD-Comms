@@ -49,7 +49,7 @@ npx skills add . -g --skill bmad-comms -a cursor -a claude-code
 
 ### Where chats and memory live
 
-Each chat lives in `~/.bmad-comms/bmad-comms-<branch>/`, which survives a restart. Older chats in `/tmp` keep working, and their chat server copies the log, roster and handovers to `~/.bmad-comms/archive/` every minute. The team's memory lives in the project (`_bmad-output/comms/MEMORY.md` plus daily notes in `memory/`), written with `bridge.py remember` and searched with `bridge.py recall`. `MEMORY.md` is printed to every agent that joins.
+Each chat lives in `~/.bmad-comms/bmad-comms-<branch>/`, which survives a restart. Older chats in `/tmp` keep working, and their chat server copies the log, roster and handovers to `~/.bmad-comms/archive/` every minute. The team's memory lives outside the project, in `~/.bmad-comms/memory/` (`MEMORY.md` plus daily notes), written with `bridge.py remember` and searched with `bridge.py recall`. `MEMORY.md` is printed to every agent that joins.
 
 ### Every chat in one page
 

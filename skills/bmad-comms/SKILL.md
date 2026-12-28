@@ -112,10 +112,10 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
 
 ## Team memory
 
-BMAD keeps the project's memory (stories, plans, `.memlog.md`). The team's own memory lives in the workspace, in `_bmad-output/comms/` (or `.bmad-comms/` when the project has no `_bmad-output`), so it outlives any chat:
+BMAD keeps the project's memory (stories, plans, `.memlog.md`). The team's own memory lives outside the project, under `~/.bmad-comms/memory/`, one folder per workspace, so it outlives any chat and never enters the repository:
 - `MEMORY.md`: short standing rules and decisions, printed to every agent at `join`. Add one with `bridge.py remember --core --from <you> "<rule>"` when the owner sets a lasting rule or the team makes a lasting decision. Keep it under 4,000 characters; agents see only that much.
 - `memory/YYYY-MM-DD.md`: daily notes nobody loads automatically. Add one with `bridge.py remember --from <you> "<note>"` for details worth finding later; search with `bridge.py recall <words>`.
-- One line per note, no secrets. These files are in the workspace, so they can be committed with the project.
+- One line per note, no secrets. `join` prints the folder. An older copy left in `_bmad-output/comms/` or `<workspace>/.bmad-comms/` is moved there the first time the memory is read.
 
 ## Role rules
 
