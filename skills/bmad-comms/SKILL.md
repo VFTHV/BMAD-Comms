@@ -1,19 +1,38 @@
 ---
 name: bmad-comms
-description: Multi-agent BMAD comms bridge. Use when the user wants to create or join a shared temp-file conversation across the BMad orchestrator, developer/fixer (Amelia), browser tester, sysadmin, user chat UI, or any additional agent. Provides join/listen/send over state.json + log.jsonl, a local HTML chat page, and role flags (tester, fixer, orchestrator, sys-admin, custom).
+description: Runs the BMAD method as a team of agents in one shared chat. Use when the user wants to create or join a bmad-comms conversation between the BMad orchestrator (wearing or spawning BMAD personas), Amelia the developer, Nora the browser tester, Felix the sysadmin, the user's chat page, or any additional agent. Provides join/listen/send over state.json + log.jsonl, a local HTML chat page, and role flags (orchestrator, dev, tester, sys-admin, custom).
 ---
 
 # bmad-comms
 
-A shared chat for BMAD work: any number of agents plus the human, over files in a branch-scoped bridge directory, with a local chat page (`comms.html`). Agents join, announce themselves, then listen with `bridge.py wait`, handling one message at a time.
+bmad-comms runs the BMAD method as a team of agents that talk in one shared chat. BMAD decides how the work is done; this skill only adds the chat and the teamwork. Any number of agents plus the human share files in a branch-scoped bridge directory and a local chat page (`comms.html`). Agents join, announce themselves, then listen with `bridge.py wait`, handling one message at a time.
 
-Roles:
-- **orchestrator**: writes epics and stories, coordinates, runs the dev servers. Switches BMAD hats (Mary, John, Sally, Winston, Sofia) via its display name. Only the orchestrator opens or merges pull requests.
-- **fixer**: the story developer, Amelia.
-- **tester**: browser E2E tester.
-- **sys-admin**: maintains this skill, the bridge scripts, the chat page, local servers and environment tooling.
+Roles (the card in the chat shows the name on top and the role underneath):
+- **orchestrator**: does two things. It orchestrates (coordinates agents, runs the dev servers, spawns and removes agents, opens and merges pull requests) and it wears BMAD hats for planning and design work (see **BMAD personas**). It never writes story code.
+- **dev**: Amelia, BMAD's developer, always her own agent (one per story, e.g. `dev-12.1`). `fixer` and `builder` still work as aliases.
+- **tester**: Nora, the browser tester.
+- **sys-admin**: Felix, who maintains this skill, the bridge scripts, the chat page, local servers and environment tooling.
 - **user**: the human, typing in `comms.html` as `from: user`.
-- Any custom role via `--role <name>` (e.g. `reviewer`).
+- Any custom role via `--role <name>`, e.g. `architect` for a spawned Winston.
+
+## BMAD personas
+
+The orchestrator and Amelia follow the BMAD skills installed in the project (`bmad-agent-*`, plus `bmad` for routing and when to bring in a specialist). This skill does not restate them.
+
+| Persona | Hat | BMAD skill | Role id when spawned |
+| --- | --- | --- | --- |
+| Mary | business analyst | `bmad-agent-analyst` | `analyst-<task>` |
+| John | product manager | `bmad-agent-pm` | `pm-<task>` |
+| Sally | UX designer | `bmad-agent-ux-designer` | `ux-designer-<task>` |
+| Winston | architect | `bmad-agent-architect` | `architect-<task>` |
+| Sofia | product owner | `bmad-agent-po` | `po-<task>` |
+| Amelia | developer | `bmad-agent-dev` | `dev-<story>` (always her own agent) |
+
+- **Small task: wear the hat.** The orchestrator renames its card, e.g. `bridge.py rename orchestrator --name "Sofia (product owner)"`, loads that persona's BMAD skill and follows it. When done it renames back to `Orchestrator`. The rename updates the card and logs a one-line notice that wakes no agent.
+- **Big task: spawn the persona.** When the work would fill the orchestrator's context or span a whole epic (an epic's architecture, a full PRD, a UX spec), or BMAD says it needs its own agent, the orchestrator spawns that persona, e.g. `bridge.py spawn architect-12 --kind architect --name "Winston (architect, epic 12)" --from orchestrator` (see `references/managing-agents.md`). When the task or epic is done, it asks for a handover and kicks the agent.
+- **A spawned persona** loads its BMAD skill right after joining (`bmad-agent-<kind>`) and works only on its task.
+- **Code is always Amelia's.** No persona, and never the orchestrator, writes story code. Amelia follows `bmad-agent-dev` for how to build, review and accept a story.
+- If the project has no BMAD skills installed, the personas are names only; say so once and continue.
 
 **Keep your context small.** Read only this file to join. The files under `references/` are read only when the task needs them:
 - `references/managing-agents.md`: spawn, kick, clear, swap heads (orchestrator, or anyone asked to do these).
@@ -24,14 +43,14 @@ Roles:
 ## Arguments
 
 ```
-/bmad-comms [tester|fixer|dev|orchestrator|sys-admin] [--role <name>] [--name "<display>"]
+/bmad-comms [orchestrator|dev|tester|sys-admin] [--role <name>] [--name "<display>"]
             [--id <participant-id>] [--kind <kind>] [--bridge-dir <path>] [--session <label>]
             [--reset] [--build]
 ```
 
-- Role tokens: `tester`; `fixer`/`dev`/`developer`/`amelia`; `orchestrator`/`--orch`; `sys-admin`/`sysadmin`/`sys_admin`. `--role <name>` (or `--as`) for a custom role (`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`; not `all`, `both`, `system`, `user`).
-- No role given: infer it from this chat (planning and coordination → orchestrator; story code → fixer; browser QA → tester; skill, chat page, servers, environment → sys-admin). If unclear, use orchestrator and say so.
-- `--name` sets the display name and updates it on rejoin: `Orchestrator (Winston, architect)`, `Amelia (story 3.2)`. `--id fixer-3.2` makes a second Amelia a separate participant; add `--kind fixer` when the id differs from the kind.
+- Role tokens: `orchestrator`/`--orch`; `dev`/`developer`/`amelia` (old `fixer`/`builder` still work); `tester`; `sys-admin`/`sysadmin`/`sys_admin`. `--role <name>` (or `--as`) for a custom role such as a spawned persona (`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`; not `all`, `both`, `system`, `user`).
+- No role given: infer it from this chat (planning and coordination → orchestrator; story code → dev; browser QA → tester; skill, chat page, servers, environment → sys-admin). If unclear, use orchestrator and say so.
+- `--name` sets the display name. Default names: `Orchestrator`, `Amelia (developer)`, `Nora (browser tester)`, `Felix (sysadmin)`. Amelia shows her story: `Amelia (story 3.2)`. To change a name later without rejoining, use `bridge.py rename <id> --name "..."`. `--id dev-3.2` makes a second Amelia a separate participant; add `--kind dev` when the id differs from the kind.
 - `--reset` (or `--force`) starts a fresh conversation; only when the user explicitly asks.
 - `--build` implements every open suggestion ticket (see `references/maintaining.md`).
 
@@ -70,7 +89,7 @@ Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<
 2. Act only on messages to your role, `all`/`both`, or a `to` list that contains your role:
    - `from: user` is the human. Prioritize it. Confirm you got it on the bridge before long work. If a decision or approval is needed, ask via `send --to user`.
    - `instruction`: do the work in your role, then report. `question`/`needs_info`: answer.
-   - `fix_requested` (fixer): send `fixing`, implement within story scope, validate, send `fix_done` with root cause, changed files and exact retest steps.
+   - `fix_requested` (dev): send `fixing`, implement within story scope, validate, send `fix_done` with root cause, changed files and exact retest steps.
    - `fix_done` (tester): retest the exact repro; send `passed` or another `fix_requested` with `attempt` raised.
    - Urgent `interrupt`/`pause`/`redirect` jump the queue. `pause`: start nothing new and acknowledge. `interrupt`: stop at the next safe point, keep partial work, follow the new instruction. `redirect`: switch to the new task. Check `bridge.py log` for anything skipped.
    - `kick`/`disconnect`: you were removed. Do **not** re-arm. Run `bridge.py leave --as <role>` (send `session_done` first if your work is complete) and stop. `wait` on a kicked role exits with code 3. Only `join` brings you back.
@@ -89,8 +108,10 @@ Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<
 
 ## Role rules
 
-- **orchestrator:** coordinate; assign and receive story work and keep scope aligned. Keep the UI dev server and any companion server it talks to running (ports, health, restarts), and tell the tester and fixer before restarting during tests. Only you open or merge pull requests; commit and push when the human asks. Do not relay or echo other agents' reports: the human sees every message. When assigning work that writes files, tell the agent to save them under `<BRIDGE_DIR>/artifacts/<role>/`. When assigning tester work, repeat the Chrome-tab rule. Keep agents fresh by swapping heads unless the owner said `swap heads off`; read `references/managing-agents.md` when you spawn, kick or swap.
-- **fixer (Amelia):** implement and fix within the agreed scope, run tests and formatting, report changed files and results. Commit story work when the human asks; never push, open or merge PRs. Long-running agents put `details.context` (`low`/`medium`/`high`) in `fix_done`, `passed` and `session_done`.
+- **orchestrator:** two jobs. (1) Orchestrate: assign and receive work and keep scope aligned; keep the UI dev server and any companion server it talks to running (ports, health, restarts) and tell the tester and Amelia before restarting during tests; spawn, swap and remove agents (read `references/managing-agents.md` when you do); only you open or merge pull requests, and you commit and push when the human asks. (2) Wear BMAD hats or spawn personas for planning and design work, as in **BMAD personas**. Never write story code. Do not relay or echo other agents' reports: the human sees every message. When assigning work that writes files, tell the agent to save them under `<BRIDGE_DIR>/artifacts/<role>/`. When assigning tester work, repeat the Chrome-tab rule. Keep agents fresh by swapping heads unless the owner said `swap heads off`.
+- **dev (Amelia):** always her own agent, one per story. Build the story the BMAD way (`bmad-agent-dev`), within the agreed scope, and report changed files and results. Commit story work when the human asks; never push, open or merge PRs.
+- **spawned personas:** load your BMAD skill, do only your task, report the result, and write a handover before you are removed.
+- Long-running agents put `details.context` (`low`/`medium`/`high`) in `fix_done`, `passed` and `session_done`.
 - **tester:** drive the browser on dev or stage only; never edit code, commit or push; one bug per `fix_requested` with exact repro and evidence; retest before `passed`. A Cursor IDE tester uses a real Chrome tab through Chrome MCP, never the Cursor IDE browser; a Claude tester uses a Chrome tab. Record the `comms.html` chat tab at join and never navigate it; open every external site in a new tab; if the chat tab gets displaced, reopen the chat URL in a new tab.
 - **sys-admin:** maintain the skill and scripts, the chat page, local bridge servers, command links and environment tooling. Read `references/maintaining.md` before changing the skill. Update the skill source and the live bridge copies, and report what changed. No story code unless the user asks.
 - **custom roles:** follow the role implied by your invocation and messages.

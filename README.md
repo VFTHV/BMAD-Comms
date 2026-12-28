@@ -1,6 +1,6 @@
 # BMAD-Comms
 
-Shared, multi-agent conversation bridge for BMAD work: a branch-scoped file bridge (`bridge.py`), a loopback chat UI (`comms.html`), and Claude Code skill/command wiring for `orchestrator`, `fixer`, `tester`, `sys-admin`, and `user` roles.
+Runs the BMAD method as a team of agents in one shared chat: a branch-scoped file bridge (`bridge.py`), a loopback chat UI (`comms.html`), and Claude Code and Cursor skill/command wiring for the `orchestrator` (who wears or spawns BMAD personas), `dev` (Amelia), `tester` (Nora), `sys-admin` (Felix), and `user` roles. BMAD decides how the work is done; this skill adds the chat and the teamwork.
 
 ## Contents
 

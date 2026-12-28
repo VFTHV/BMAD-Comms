@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-28 — BC-075, BC-076
+
+- **Date:** 2026-12-28
+- **Tickets:** BC-075, BC-076
+- **Files:** `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/commands/bmad-comms.md`, `references/managing-agents.md`, `references/PROTOCOL.template.md`, `references/TESTER_PROMPT.template.md`, `skills/bmad-comms/scripts/bridge.py`, `scripts/comms/js/06-messages.js`, `README.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Built on BMAD personas; persona names on cards; Amelia is `dev`
+- **Body:** SKILL.md now says bmad-comms runs the BMAD method as a team and defers to the installed BMAD skills. A new **BMAD personas** section maps Mary, John, Sally, Winston, Sofia and Amelia to their `bmad-agent-*` skills. The orchestrator has two jobs, orchestrating and wearing hats: for a small task it renames its card to the persona and loads that skill; for a big one it spawns the persona as its own agent (kind `analyst`, `pm`, `ux-designer`, `architect`, `po`) and kicks it after a handover when done. `spawn` tells persona agents to load `bmad-agent-<kind>` in their first prompt. New `bridge.py rename <id> --name` changes a card's name and logs a one-line notice (status `rename`) that wakes no agent; the chat page shows it like a join notice. Amelia's role is now `dev`; `fixer`, `builder`, `developer` and `amelia` are aliases, so `--to fixer` still reaches `dev-*` and a live `fixer-*` keeps working. Default names: `Orchestrator`, `Amelia (developer)`, `Nora (browser tester)`, `Felix (sysadmin)`.
+
 ## 2026-12-28 — BC-071, BC-072, BC-073, BC-074
 
 - **Date:** 2026-12-28

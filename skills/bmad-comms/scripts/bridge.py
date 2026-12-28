@@ -60,13 +60,23 @@ POLL_INTERVAL = 1.0
 HEARTBEAT_INTERVAL = 15.0
 RESERVED_ROLES = {"all", "both", "system"}
 ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
-KIND_ROLES = ("orchestrator", "fixer", "tester", "sys-admin")
-REPLACEABLE_KINDS = {"fixer", "tester"}
+KIND_ROLES = ("orchestrator", "dev", "tester", "sys-admin")
+# BMAD calls Amelia the developer (bmad-agent-dev); older chats used `fixer`.
+KIND_ALIASES = {"fixer": "dev", "builder": "dev", "developer": "dev", "amelia": "dev"}
+REPLACEABLE_KINDS = {"dev", "tester"}
+# Kinds whose agent follows a BMAD persona skill, bmad-agent-<kind>.
+BMAD_PERSONA_KINDS = {"analyst", "pm", "ux-designer", "architect", "po", "dev"}
+DEFAULT_NAMES = {
+    "orchestrator": "Orchestrator",
+    "dev": "Amelia (developer)",
+    "tester": "Nora (browser tester)",
+    "sys-admin": "Felix (sysadmin)",
+}
 URGENT_STATUSES = {"interrupt", "pause", "redirect", "kick", "disconnect"}
 # A `kick`/`disconnect` record asks the targeted agent to stop listening and leave.
 KICK_STATUSES = {"kick", "disconnect"}
 # Housekeeping records that never wake a listening agent.
-SILENT_STATUSES = {"heartbeat", "clear"}
+SILENT_STATUSES = {"heartbeat", "clear", "rename"}
 KICK_SENDERS = {"orchestrator", "sys-admin", "user"}
 # Per-participant color palette (assigned on join, persisted in state.json).
 # The HTML maps these hex values to theme-aware (light/dark) CSS variables by index.
@@ -160,20 +170,24 @@ def recipient_list(recipient) -> list[str]:
     return []
 
 
+def canonical_kind(kind: str) -> str:
+    return KIND_ALIASES.get(kind, kind)
+
+
 def participant_kind(participant_id: str) -> str:
-    """Map a participant id to its kind (`fixer-3.2` → `fixer`)."""
-    if participant_id in KIND_ROLES:
-        return participant_id
-    for kind in KIND_ROLES:
+    """Map a participant id to its kind (`dev-3.2` and `fixer-3.2` → `dev`)."""
+    if participant_id in KIND_ROLES or participant_id in KIND_ALIASES:
+        return canonical_kind(participant_id)
+    for kind in (*KIND_ROLES, *KIND_ALIASES):
         if participant_id.startswith(kind + "-"):
-            return kind
+            return canonical_kind(kind)
     return participant_id
 
 
 def is_addressed_to(recipient, role: str) -> bool:
     kind = participant_kind(role)
     for part in recipient_list(recipient):
-        if part in ("all", "both", role, kind):
+        if part in ("all", "both", role) or canonical_kind(part) == kind:
             return True
     return False
 
@@ -703,7 +717,11 @@ def cmd_init(args: argparse.Namespace) -> int:
 def cmd_join(args: argparse.Namespace) -> int:
     try:
         role = validate_role(args.role, allow_user=False)
-        kind = validate_role(args.kind, allow_user=False) if args.kind else participant_kind(role)
+        kind = (
+            canonical_kind(validate_role(args.kind, allow_user=False))
+            if args.kind
+            else participant_kind(role)
+        )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -716,7 +734,7 @@ def cmd_join(args: argparse.Namespace) -> int:
             for other_id, other in list(agents.items()):
                 if other_id == role or not isinstance(other, dict):
                     continue
-                other_kind = other.get("kind") or participant_kind(other_id)
+                other_kind = canonical_kind(other.get("kind") or participant_kind(other_id))
                 if other_kind != kind:
                     continue
                 if other.get("status") in ("offline", "kicked"):
@@ -731,7 +749,7 @@ def cmd_join(args: argparse.Namespace) -> int:
             agents.get(role, {}).get("name")
             if isinstance(agents.get(role), dict)
             else None
-        ) or role
+        ) or DEFAULT_NAMES.get(kind) or role
         for other_id in replaced:
             kick_seq = int(state.get("seq", 0)) + 1
             kick_record = {
@@ -756,7 +774,7 @@ def cmd_join(args: argparse.Namespace) -> int:
         seq = int(state.get("seq", 0)) + 1
         prev = agents.get(role) if isinstance(agents.get(role), dict) else {}
         resumed = bool(prev) and prev.get("status") != "kicked"
-        name = args.name or prev.get("name") or role
+        name = args.name or prev.get("name") or DEFAULT_NAMES.get(kind) or role
         workspace = args.workspace or prev.get("workspace")
         role_status = args.status or "listening"
         agents[role] = {
@@ -809,6 +827,51 @@ def cmd_join(args: argparse.Namespace) -> int:
     if session_id and cli:
         remember_iterm_session(role, session_id, cli)
     remember_agent_session(role)
+    return 0
+
+
+def cmd_rename(args: argparse.Namespace) -> int:
+    """Change a participant's display name, e.g. when the orchestrator switches
+    BMAD hats. Updates the sidebar card and logs a notice that wakes no agent."""
+    try:
+        participant = validate_role(args.participant, allow_user=False)
+        sender = args.sender or participant
+        if sender != participant and not may_direct_agents(sender):
+            raise ValueError("only the participant itself, the user, or an agent in this chat can rename it")
+        name = " ".join((args.name or "").split())
+        if not name:
+            raise ValueError("--name must not be empty")
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    with BridgeLock():
+        state = read_state()
+        agents = state.setdefault("agents", {})
+        entry = agents.get(participant)
+        if not isinstance(entry, dict):
+            print(f"{participant!r} is not a participant", file=sys.stderr)
+            return 2
+        old_name = entry.get("name") or participant
+        entry["name"] = name
+        record = {
+            "seq": int(state.get("seq", 0)) + 1,
+            "session": state.get("session"),
+            "from": sender,
+            "to": "user",
+            "status": "rename",
+            "module": None,
+            "action": None,
+            "reply_to": None,
+            "message": f"{old_name} is now {name}.",
+            "details": {"participant": participant, "old_name": old_name, "name": name},
+            "timestamp": now_iso(),
+        }
+        state_apply_record(state, record)
+        atomic_write_json(STATE_FILE, state)
+        log_append(record)
+        if sender not in ("user", "system"):
+            write_last_seq(sender, record["seq"])
+    print_record(record, args.json)
     return 0
 
 
@@ -1034,7 +1097,7 @@ AGENT_CLIS = ("claude", "cursor")  # BC-059: Claude Code or the Cursor CLI agent
 # BC-063: `--cli auto` picks by kind: testers run in Cursor, developers in
 # Claude Code, and every other kind goes to whichever CLI runs fewer agents in
 # this chat right now (ties go to Claude).
-CLI_BY_KIND = {"tester": "cursor", "fixer": "claude"}
+CLI_BY_KIND = {"tester": "cursor", "dev": "claude"}
 
 
 def running_agents_by_cli(state: dict | None = None) -> dict:
@@ -1151,6 +1214,8 @@ def build_spawn(
     else:
         # The Cursor CLI has the skill but not the /bmad-comms command.
         prompt = f"Use the bmad-comms skill to join this chat with these arguments: {skill_args}."
+    if kind in BMAD_PERSONA_KINDS:
+        prompt += f" After joining, load the bmad-agent-{kind} skill and work as that BMAD persona."
     if handover:
         prompt += (
             f" After joining, read the handover at {handover} and continue that work."
@@ -1401,7 +1466,7 @@ def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover:
     return build_spawn(
         kind,
         participant,
-        args.name or participant,
+        args.name or DEFAULT_NAMES.get(kind) or participant,
         workspace,
         terminal=args.terminal,
         permission_mode=args.permission_mode,
@@ -1416,7 +1481,7 @@ def cmd_spawn(args: argparse.Namespace) -> int:
     try:
         if not may_direct_agents(args.sender):
             raise ValueError("only the user or an agent that is in this chat can spawn agents")
-        kind = args.kind or participant_kind(args.participant)
+        kind = canonical_kind(args.kind) if args.kind else participant_kind(args.participant)
         if args.cli == "auto":
             args.cli, args.cli_reason = choose_cli(kind)
         plan = _spawn_args(args, args.participant, kind, args.handover)
@@ -1455,7 +1520,7 @@ def cmd_swap(args: argparse.Namespace) -> int:
         if old not in agents:
             raise ValueError(f"{old!r} is not a participant")
         entry = agents[old] if isinstance(agents[old], dict) else {}
-        kind = args.kind or entry.get("kind") or participant_kind(old)
+        kind = canonical_kind(args.kind or entry.get("kind") or participant_kind(old))
         new_id = validate_role(args.new_id or old, allow_user=False)
         if args.cli == "auto":
             args.cli, args.cli_reason = choose_cli(kind)
@@ -1980,7 +2045,7 @@ def cmd_usage(args: argparse.Namespace) -> int:
         "claude_tokens_today": claude_tokens_today(),
         "cursor_tokens_today": None,
         "balance": "Neither CLI reports a balance or spend. Check claude.ai (Settings > Usage) and cursor.com/dashboard.",
-        "next_auto_pick": {kind: choose_cli(kind)[0] for kind in ("tester", "fixer", "orchestrator", "sys-admin")},
+        "next_auto_pick": {kind: choose_cli(kind)[0] for kind in ("tester", "dev", "orchestrator", "sys-admin")},
     }
     print(json.dumps(out, indent=2))
     return 0
@@ -2826,6 +2891,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_join.add_argument("--status", default="listening")
     p_join.add_argument("--json", action="store_true", help=JSON_FLAG_HELP)
     p_join.set_defaults(func=cmd_join)
+
+    p_rename = sub.add_parser("rename", help="Change a participant's display name (e.g. a new BMAD hat)")
+    p_rename.add_argument("participant", help="Participant id, e.g. orchestrator")
+    p_rename.add_argument("--name", required=True, help="New name, e.g. 'Winston (architect)'")
+    p_rename.add_argument("--from", dest="sender", default=None, help="Who renames (default: the participant itself)")
+    p_rename.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
+    p_rename.add_argument("--json", action="store_true", help=JSON_FLAG_HELP)
+    p_rename.set_defaults(func=cmd_rename)
 
     p_leave = sub.add_parser("leave", help="Mark an agent offline and announce it")
     p_leave.add_argument("--as", dest="role", required=True)
