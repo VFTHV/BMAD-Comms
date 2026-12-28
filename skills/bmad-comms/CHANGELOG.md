@@ -2,7 +2,16 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-28 — #88
+
+- **Date:** 2026-12-28
+- **Tickets:** #88
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `SKILL.md`, `README.md`, `CHANGELOG.md`
+- **Title:** Team memory lives under `~/.bmad-comms`, not in the project
+- **Body:** `remember`, `recall` and the memory printed at `join` used to write `_bmad-output/comms/` (or `<workspace>/.bmad-comms/`) inside the project. They now use `~/.bmad-comms/memory/<workspace-name>-<hash>/`, still one memory per workspace and still shared by that project's chats. The first read moves an older copy out of the project and removes the empty folder it left. `BMAD_COMMS_HOME` relocates the new folder the same way it relocates the rest of `~/.bmad-comms`.
+
 ## 2026-12-28 — #86, #87
+
 
 - **Date:** 2026-12-28
 - **Tickets:** #86, #87
