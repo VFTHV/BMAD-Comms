@@ -229,6 +229,9 @@ def sanitize_branch(name: str) -> str:
 
 
 def read_bridge_workspace(bridge_dir: str) -> str:
+    recorded = read_small(os.path.join(bridge_dir, ".workspace"))
+    if recorded:
+        return os.path.abspath(recorded)
     protocol = os.path.join(bridge_dir, "PROTOCOL.md")
     try:
         with open(protocol, encoding="utf-8") as fh:
@@ -255,18 +258,24 @@ def read_bridge_workspace(bridge_dir: str) -> str:
     return ""
 
 
+# BC-081: new chats live here and survive a restart; older chats in /tmp are
+# still found and keep working where they are.
+PERSISTENT_ROOT = os.path.join(os.path.expanduser("~"), ".bmad-comms")
+
+
 def iter_bridge_dirs() -> list[str]:
     found: list[str] = []
-    try:
-        names = os.listdir("/tmp")
-    except OSError:
-        return found
-    for name in names:
-        if "comms" not in name.lower():
+    for root in ("/tmp", PERSISTENT_ROOT):
+        try:
+            names = os.listdir(root)
+        except OSError:
             continue
-        path = os.path.join("/tmp", name)
-        if os.path.isdir(path) and os.path.exists(os.path.join(path, "state.json")):
-            found.append(path)
+        for name in names:
+            if "comms" not in name.lower():
+                continue
+            path = os.path.join(root, name)
+            if os.path.isdir(path) and os.path.exists(os.path.join(path, "state.json")):
+                found.append(path)
     return found
 
 
@@ -339,7 +348,7 @@ def discover_bridge(
             "server_port": "",
             "workspace": workspace,
         }
-    default_dir = f"/tmp/bmad-comms-{sanitized}"
+    default_dir = os.path.join(PERSISTENT_ROOT, f"bmad-comms-{sanitized}")
     return {
         "match": "none",
         "bridge_dir": default_dir,
@@ -369,12 +378,97 @@ def open_tickets(skill_dir: str) -> str:
     return "; ".join(found) or "none"
 
 
+# BC-080: what Cursor and Claude Code load into every agent before the chat
+# starts. Estimated at 4 characters per token.
+LOAD_BUDGET_TOKENS = 30_000
+LOAD_SKIP_DIRS = {".git", "node_modules", ".next", ".netlify", "dist", "build", "out", "coverage", ".turbo", ".venv", "__pycache__"}
+LOAD_MAX_DEPTH = 6
+IMPORT_RE = re.compile(r"^@(\S+\.md)\s*$", re.MULTILINE)
+ALWAYS_APPLY_RE = re.compile(r"^alwaysApply:\s*true\s*$", re.MULTILINE)
+
+
+def _text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _always_rules(folder: str) -> list[str]:
+    found = []
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in LOAD_SKIP_DIRS]
+        for name in names:
+            path = os.path.join(root, name)
+            if name.endswith(".mdc") and ALWAYS_APPLY_RE.search(_text(path)[:2000]):
+                found.append(path)
+    return found
+
+
+def _claude_imports(path: str, seen: set[str]) -> list[str]:
+    real = os.path.realpath(path)
+    if real in seen or not os.path.isfile(real):
+        return []
+    seen.add(real)
+    found = [path]
+    for target in IMPORT_RE.findall(_text(path)):
+        found += _claude_imports(os.path.join(os.path.dirname(path), os.path.expanduser(target)), seen)
+    return found
+
+
+def startup_load(workspace: str, skill_dir: str) -> tuple[dict[str, int], list[tuple[int, str, str]]]:
+    """Estimated tokens per tool, and (tokens, file, tools) largest first."""
+    cursor: list[str] = []
+    for root, dirs, names in os.walk(workspace):
+        depth = os.path.relpath(root, workspace).count(os.sep)
+        dirs[:] = [] if depth >= LOAD_MAX_DEPTH else [d for d in dirs if d not in LOAD_SKIP_DIRS]
+        cursor += [os.path.join(root, n) for n in names if n == "AGENTS.md"]
+    cursor += [p for p in (os.path.join(workspace, "CLAUDE.md"),) if os.path.isfile(p)]
+    cursor += _always_rules(os.path.join(workspace, ".cursor", "rules"))
+    cursor += _always_rules(os.path.expanduser("~/.cursor/rules"))
+    seen: set[str] = set()
+    claude = _claude_imports(os.path.join(workspace, "CLAUDE.md"), seen)
+    claude += _claude_imports(os.path.expanduser("~/.claude/CLAUDE.md"), seen)
+    skill = os.path.join(skill_dir, "SKILL.md")
+    files: dict[str, set[str]] = {}
+    for tool, paths in (("cursor", cursor + [skill]), ("claude", claude + [skill])):
+        for path in paths:
+            files.setdefault(os.path.realpath(path), set()).add(tool)
+    totals = {"cursor": 0, "claude": 0}
+    rows = []
+    for real, tools in files.items():
+        tokens = len(_text(real)) // 4
+        for tool in tools:
+            totals[tool] += tokens
+        label = os.path.relpath(real, workspace) if real.startswith(os.path.realpath(workspace) + os.sep) else real.replace(os.path.expanduser("~"), "~", 1)
+        rows.append((tokens, label, "+".join(sorted(tools))))
+    rows.sort(reverse=True)
+    return totals, rows
+
+
+def print_startup_load(workspace: str, skill_dir: str) -> None:
+    try:
+        totals, rows = startup_load(workspace, skill_dir)
+    except OSError:
+        return
+    print(f"startup_load=cursor ~{totals['cursor'] // 1000}K tokens, claude ~{totals['claude'] // 1000}K tokens "
+          "(loaded into every agent before the chat)")
+    top = "; ".join(f"~{t // 1000}K {label} ({tools})" for t, label, tools in rows[:5] if t >= 1000)
+    if top:
+        print(f"startup_load_top={top}")
+    over = [tool for tool, total in totals.items() if total > LOAD_BUDGET_TOKENS]
+    if over:
+        print(f"startup_load_warning=over {LOAD_BUDGET_TOKENS // 1000}K for {', '.join(over)}: "
+              "tell the owner which large files above could load on demand instead")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Set up or reuse a bmad-comms bridge")
     parser.add_argument(
         "--bridge-dir",
-        default="/tmp/bmad-comms",
-        help="Shared bridge directory (default: /tmp/bmad-comms)",
+        default=os.path.join(PERSISTENT_ROOT, "bmad-comms"),
+        help="Shared bridge directory (default: ~/.bmad-comms/bmad-comms)",
     )
     parser.add_argument("--workspace", default=os.getcwd(), help="Current workspace/worktree path")
     parser.add_argument("--session", default="bmad-comms", help="Session label")
@@ -435,7 +529,11 @@ def main() -> int:
     state_file = os.path.join(bridge_dir, "state.json")
     state_existed = os.path.exists(state_file)
 
+    if (os.path.realpath(bridge_dir) + os.sep).startswith(os.path.realpath(PERSISTENT_ROOT) + os.sep):
+        os.makedirs(PERSISTENT_ROOT, mode=0o700, exist_ok=True)
     os.makedirs(bridge_dir, exist_ok=True)
+    with open(os.path.join(bridge_dir, ".workspace"), "w", encoding="utf-8") as fh:
+        fh.write(workspace + "\n")
     # Agents must save chat/task files inside the bridge dir (never bare /tmp).
     os.makedirs(os.path.join(bridge_dir, "artifacts"), exist_ok=True)
     bridge_py = os.path.join(bridge_dir, "bridge.py")
@@ -571,6 +669,10 @@ def main() -> int:
     print(f"server_port={port}")
     print(f"server_reused={'1' if reused else '0'}")
     print(f"open_tickets={open_tickets(skill_dir)}")
+    print_startup_load(workspace, skill_dir)
+    archived = subprocess.run([sys.executable, bridge_py, "archive"], capture_output=True, text=True)
+    if archived.stdout.strip():
+        print(archived.stdout.strip())
     if remote:
         host = remote["dns"] or remote["ip"]
         # The full link carries the access token: never post it to the chat.

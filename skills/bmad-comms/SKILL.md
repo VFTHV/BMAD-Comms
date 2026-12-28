@@ -54,7 +54,7 @@ The orchestrator and Amelia follow the BMAD skills installed in the project (`bm
 - `--reset` (or `--force`) starts a fresh conversation; only when the user explicitly asks.
 - `--build` implements every open suggestion ticket (see `references/maintaining.md`).
 
-Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<sanitized-branch>`, name from the role.
+Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives a restart), session `bmad-comms-<sanitized-branch>`, name from the role. Older chats in `/tmp` keep working where they are; their chat server copies the log, roster and handovers to `~/.bmad-comms/archive/<folder>/` every minute (`bridge.py archive` does it now).
 
 ## Join
 
@@ -63,18 +63,18 @@ Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<
    ```bash
    python3 ~/.agents/skills/bmad-comms/scripts/setup_comms.py --discover --workspace "<WORKSPACE>" --branch "<BRANCH>" [--port <port>]
    ```
-   Reuse the printed `bridge_dir` when `match` is `port`, `branch` or `workspace`, even if the git branch changed since the chat started. Create `/tmp/bmad-comms-<sanitized-branch>` only when `match=none`. Never join the generic `/tmp/bmad-comms` or another worktree's bridge; if `match=ambiguous`, list the candidates and ask the user. An explicit `--bridge-dir` is used as given when discovery confirms it belongs to this workspace; otherwise its basename must contain the sanitized branch (append `-<branch>` and tell the user).
+   Reuse the printed `bridge_dir` when `match` is `port`, `branch` or `workspace`, even if the git branch changed since the chat started. When `match=none`, use the printed `bridge_dir` (`~/.bmad-comms/bmad-comms-<sanitized-branch>`). Discovery searches `~/.bmad-comms` and `/tmp`. Never join a generic `bmad-comms` folder or another worktree's bridge; if `match=ambiguous`, list the candidates and ask the user. An explicit `--bridge-dir` is used as given when discovery confirms it belongs to this workspace; otherwise its basename must contain the sanitized branch (append `-<branch>` and tell the user).
 3. **Set up** (creates or refreshes the bridge, keeps the conversation, starts or reuses the chat server):
    ```bash
    python3 ~/.agents/skills/bmad-comms/scripts/setup_comms.py --bridge-dir "<BRIDGE_DIR>" --workspace "<WORKSPACE>" --session "<SESSION>"
    ```
-   It prints `server_url=`, `state_existed=`, `artifacts_dir=` and `open_tickets=`. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
+   It prints `server_url=`, `state_existed=`, `artifacts_dir=`, `open_tickets=` and `startup_load=` (estimated tokens Cursor and Claude load into every agent before the chat, largest files in `startup_load_top=`). If it prints `startup_load_warning=`, tell the owner which large files could load on demand instead. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
 4. **Open suggestion tickets:** if `open_tickets` is not `none` and `--build` was not given, tell the user the ids and titles and ask whether to implement any. Do not open `SUGGESTIONS.md` for this. With `--build`, follow `references/maintaining.md`.
 5. **Join and announce:**
    ```bash
    python3 "<BRIDGE_DIR>/bridge.py" join --as "<ROLE_OR_ID>" --name "<NAME>" --workspace "<WORKSPACE>" --status listening [--kind <kind>]
    ```
-   It prints `seq=<N> ...`; keep that seq.
+   It prints `seq=<N> ...`; keep that seq. Then it prints the team memory (`memory=`): the owner's standing rules and the team's decisions for this workspace. Follow them; they apply on top of this file.
 6. **Orient briefly:** `bridge.py log` (last 10 messages, one line each) and `bridge.py read` (participants and the latest message). If you are handed over work, read the handover file. Tell the user in a few lines: role, bridge dir, chat URL, join seq, who is here. If the user is setting up a Cursor tester, show `<BRIDGE_DIR>/TESTER_PROMPT.md` in a copyable code block.
 7. **Listen** in a background shell, then go idle until it returns:
    ```bash
@@ -93,6 +93,8 @@ Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<
    - `fix_done` (tester): retest the exact repro; send `passed` or another `fix_requested` with `attempt` raised.
    - Urgent `interrupt`/`pause`/`redirect` jump the queue. `pause`: start nothing new and acknowledge. `interrupt`: stop at the next safe point, keep partial work, follow the new instruction. `redirect`: switch to the new task. Check `bridge.py log` for anything skipped.
    - `kick`/`disconnect`: you were removed. Do **not** re-arm. Run `bridge.py leave --as <role>` (send `session_done` first if your work is complete) and stop. `wait` on a kicked role exits with code 3. Only `join` brings you back.
+   - `handover-request`: you are about to be kicked or swapped. Write `artifacts/<your id>/HANDOVER.md`, save lasting facts with `remember` (see **Team memory**), reply to the sender with `--status handover`, and re-arm.
+   - `context` from `system`: your context passed 70%. Do the same saving (no reply needed), then carry on.
    - `session_done`: summarize and stop listening.
 3. **Reply** briefly:
    ```bash
@@ -106,6 +108,13 @@ Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<
 
 **Reading more:** `log --tail N` for more lines, `log --seq N` for one full message, `log --json` or `read --json` for full records. Use them only when the one-line view is not enough.
 
+## Team memory
+
+BMAD keeps the project's memory (stories, plans, `.memlog.md`). The team's own memory lives in the workspace, in `_bmad-output/comms/` (or `.bmad-comms/` when the project has no `_bmad-output`), so it outlives any chat:
+- `MEMORY.md`: short standing rules and decisions, printed to every agent at `join`. Add one with `bridge.py remember --core --from <you> "<rule>"` when the owner sets a lasting rule or the team makes a lasting decision. Keep it under 4,000 characters; agents see only that much.
+- `memory/YYYY-MM-DD.md`: daily notes nobody loads automatically. Add one with `bridge.py remember --from <you> "<note>"` for details worth finding later; search with `bridge.py recall <words>`.
+- One line per note, no secrets. These files are in the workspace, so they can be committed with the project.
+
 ## Role rules
 
 - **orchestrator:** two jobs. (1) Orchestrate: assign and receive work and keep scope aligned; keep the UI dev server and any companion server it talks to running (ports, health, restarts) and tell the tester and Amelia before restarting during tests; spawn, swap and remove agents (read `references/managing-agents.md` when you do); only you open or merge pull requests, and you commit and push when the human asks. (2) Wear BMAD hats or spawn personas for planning and design work, as in **BMAD personas**. Never write story code. Do not relay or echo other agents' reports: the human sees every message. When assigning work that writes files, tell the agent to save them under `<BRIDGE_DIR>/artifacts/<role>/`. When assigning tester work, repeat the Chrome-tab rule. Keep agents fresh by swapping heads unless the owner said `swap heads off`.
@@ -116,7 +125,7 @@ Defaults: bridge dir `/tmp/bmad-comms-<sanitized-branch>`, session `bmad-comms-<
 - **sys-admin:** maintain the skill and scripts, the chat page, local bridge servers, command links and environment tooling. Read `references/maintaining.md` before changing the skill. Update the skill source and the live bridge copies, and report what changed. No story code unless the user asks.
 - **custom roles:** follow the role implied by your invocation and messages.
 
-Any agent may spawn, kick or clear an agent when the user or the orchestrator asks (see `references/managing-agents.md`). Never ask a stuck agent to leave; kick it.
+Any agent may spawn, kick or clear an agent when the user or the orchestrator asks (see `references/managing-agents.md`). `kick` and `swap` first ask the agent for its handover and stop until it replies; rerun them then. Never ask a stuck agent to leave; kick it with `--now`.
 
 ## Rules
 

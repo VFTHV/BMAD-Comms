@@ -48,6 +48,10 @@ From this checkout before a push:
 npx skills add . -g --skill bmad-comms -a cursor -a claude-code
 ```
 
+### Where chats and memory live
+
+Each chat lives in `~/.bmad-comms/bmad-comms-<branch>/`, which survives a restart. Older chats in `/tmp` keep working, and their chat server copies the log, roster and handovers to `~/.bmad-comms/archive/` every minute. The team's memory lives in the project (`_bmad-output/comms/MEMORY.md` plus daily notes in `memory/`), written with `bridge.py remember` and searched with `bridge.py recall`. `MEMORY.md` is printed to every agent that joins.
+
 ### Phone and other devices (optional)
 
 The chat page listens only on this Mac. To use it from your phone, install [Tailscale](https://tailscale.com) on the Mac and the phone, then rerun `setup_comms.py` with `--remote tailscale` (http, token-protected) or `--remote tailscale-https` (https, needed for voice recording on the phone; first turn on HTTPS Certificates in the Tailscale admin console and Use Tailscale DNS on the phone). `bridge.py remote --copy` puts the access link on your clipboard. Never use a public tunnel: the page has no login of its own. Details: `skills/bmad-comms/references/remote-access.md`.

@@ -491,8 +491,12 @@ def record_message(
     session: str | None = None,
     attachments: list | None = None,
     via: str | None = None,
+    system: bool = False,
 ) -> dict:
-    validate_role(sender, allow_user=True)
+    if system:
+        sender = "system"
+    else:
+        validate_role(sender, allow_user=True)
     normalized_recipient = validate_recipient(recipient)
     if status in KICK_STATUSES:
         if not may_direct_agents(sender):
@@ -821,6 +825,8 @@ def cmd_join(args: argparse.Namespace) -> int:
         print_record(record, args.json)
         if replaced and not args.json:
             print(f"replaced={','.join(replaced)}")
+    if not args.json:
+        print_team_memory(bridge_workspace(workspace))
     # BC-060: remember the iTerm tab this agent runs in, so a kick can close
     # it even when the owner started the agent by hand.
     session_id, cli = current_iterm_session(), current_agent_cli()
@@ -1526,6 +1532,14 @@ def cmd_swap(args: argparse.Namespace) -> int:
             args.cli, args.cli_reason = choose_cli(kind)
         self_swap = old == args.sender
         base = os.path.realpath(BASE_DIR)
+        if not self_swap and not args.handover:
+            if not args.now and not args.dry_run:
+                waiting = handover_gate(args.sender, old, agents, "swap")
+                if waiting:
+                    print(json.dumps(waiting, indent=2))
+                    return 0
+            if handover_state(old, agents)[0] and os.path.isfile(os.path.join(base, "artifacts", old, "HANDOVER.md")):
+                args.handover = os.path.join("artifacts", old, "HANDOVER.md")
         handover_text = None
         if args.handover:
             src = os.path.realpath(os.path.join(base, args.handover))
@@ -1537,6 +1551,9 @@ def cmd_swap(args: argparse.Namespace) -> int:
             os.path.join(base, "artifacts", new_id, "HANDOVER.md") if handover_text is not None else None
         )
         steps = []
+        if (args.dry_run and not self_swap and not args.handover and not args.now
+                and (entry.get("status") not in GONE_STATUSES)):
+            steps.append(f"ask {old} for its handover and stop until it replies (add --now to skip)")
         if new_handover:
             steps.append(f"write {os.path.relpath(new_handover, base)}")
         steps.append(f"spawn {new_id}")
@@ -1601,7 +1618,7 @@ def write_auto_handover(target: str, sender: str, reason: str, limit: int = 8) -
     dir, or None when one already existed."""
     folder = os.path.join(BASE_DIR, "artifacts", target)
     path = os.path.join(folder, "HANDOVER.md")
-    if os.path.exists(path):
+    if handover_state(target, read_state().get("agents", {}))[0]:
         return None
     entries = read_log()
     sent = [e for e in entries if e.get("from") == target and e.get("status") not in ("join", "leave", "idle")]
@@ -1634,9 +1651,65 @@ def write_auto_handover(target: str, sender: str, reason: str, limit: int = 8) -
     return os.path.relpath(path, BASE_DIR)
 
 
+HANDOVER_REQUEST = "handover-request"
+GONE_STATUSES = ("offline", "kicked")
+
+
+def _file_time_iso(path: str) -> str:
+    stamp = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc)
+    return stamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def handover_state(target: str, agents: dict) -> tuple[bool, int | None]:
+    """(has a handover written since it joined, seq of a pending request) (BC-079)."""
+    entry = agents.get(target) if isinstance(agents.get(target), dict) else {}
+    joined = str(entry.get("joined_at") or "")
+    path = os.path.join(BASE_DIR, "artifacts", target, "HANDOVER.md")
+    if os.path.isfile(path) and _file_time_iso(path) >= joined:
+        return True, None
+    asked = None
+    for e in read_log():
+        if str(e.get("timestamp") or "") < joined:
+            continue
+        if e.get("from") == target and e.get("status") == "handover":
+            return True, None
+        if e.get("status") == HANDOVER_REQUEST and target in recipient_list(e.get("to")):
+            asked = e.get("seq")
+    return False, asked
+
+
+def ask_for_handover(sender: str, target: str, why: str) -> dict:
+    path = os.path.join(BASE_DIR, "artifacts", target, "HANDOVER.md")
+    return record_message(
+        sender, target, HANDOVER_REQUEST,
+        f"{sender} is about to {why} you. First: write your handover to {path} (what you did, "
+        "what is left, where things are), save lasting facts with `bridge.py remember` (standing "
+        f"rules with --core), then reply to {sender} with --status handover.",
+        details={"handover": os.path.relpath(path, BASE_DIR)},
+    )
+
+
+def handover_gate(sender: str, target: str, agents: dict, why: str) -> dict | None:
+    """Ask an agent that is still here for its own handover before it is
+    replaced. Returns what to print when the caller must wait, else None."""
+    entry = agents.get(target) if isinstance(agents.get(target), dict) else {}
+    if entry.get("status") in GONE_STATUSES:
+        return None
+    ready, asked = handover_state(target, agents)
+    if ready:
+        return None
+    if asked:
+        return {"waiting_for_handover": target, "asked_at_seq": asked,
+                "next": f"rerun after {target} replies with status handover, or add --now"}
+    record = ask_for_handover(sender, target, why)
+    return {"asked_for_handover": target, "seq": record["seq"],
+            "next": f"rerun after {target} replies with status handover, or add --now"}
+
+
 def cmd_kick(args: argparse.Namespace) -> int:
     """Kick another agent yourself (BC-060): disconnect it, write a handover
-    from the chat log if it left none, and close its iTerm tab."""
+    from the chat log if it left none, and close its iTerm tab. An agent that
+    is still here is first asked for its own handover (BC-079)."""
     try:
         target = validate_role(args.participant, allow_user=False)
         if target == args.sender:
@@ -1644,6 +1717,13 @@ def cmd_kick(args: argparse.Namespace) -> int:
         agents = read_state().get("agents", {})
         if target not in agents:
             raise ValueError(f"{target!r} is not a participant (participants: {', '.join(sorted(agents)) or 'none'})")
+        if not (args.now or args.no_handover):
+            if not may_direct_agents(args.sender):
+                raise ValueError("only the user or an agent that is in this chat can kick")
+            waiting = handover_gate(args.sender, target, agents, "kick")
+            if waiting:
+                print(json.dumps(waiting, indent=2))
+                return 0
         had_tab = target in read_iterm_sessions()
         handover = None if args.no_handover else write_auto_handover(target, args.sender, args.reason or "")
         existing = os.path.join("artifacts", target, "HANDOVER.md")
@@ -1927,6 +2007,232 @@ def refresh_context() -> None:
             fresh[pid] = ctx
     _context_cache.clear()
     _context_cache.update(fresh)
+    nudge_full_contexts(fresh, agents)
+
+
+# BC-079: one reminder per agent when its context passes the limit, so it
+# saves what it knows before the CLI compacts it. Reset once it drops again.
+CONTEXT_NUDGE_PERCENT = 70
+CONTEXT_NUDGE_RESET_PERCENT = 50
+CONTEXT_NUDGED_FILE = os.path.join(BASE_DIR, ".context_nudged.json")
+
+
+def nudge_full_contexts(fresh: dict, agents: dict) -> None:
+    nudged = _read_json(CONTEXT_NUDGED_FILE)
+    changed = False
+    for pid, ctx in fresh.items():
+        entry = agents.get(pid) if isinstance(agents.get(pid), dict) else {}
+        percent = ctx.get("percent") or 0
+        if percent < CONTEXT_NUDGE_RESET_PERCENT and pid in nudged:
+            nudged.pop(pid)
+            changed = True
+        if percent < CONTEXT_NUDGE_PERCENT or pid in nudged or entry.get("status") in GONE_STATUSES:
+            continue
+        path = os.path.join(BASE_DIR, "artifacts", pid, "HANDOVER.md")
+        record_message(
+            "system", pid, "context",
+            f"Your context is {percent:.0f}% full. Before it fills up, save lasting facts with "
+            "`bridge.py remember \"...\"` (standing rules with --core) and write or refresh your "
+            f"handover at {path}. Then carry on; no reply needed.",
+            details={"percent": percent},
+            system=True,
+        )
+        nudged[pid] = percent
+        changed = True
+    if changed:
+        atomic_write_json(CONTEXT_NUDGED_FILE, nudged)
+
+
+# BC-077/078: the team's memory lives in the workspace, so it outlives the
+# chat. MEMORY.md is short and loaded at join; daily notes are only searched.
+WORKSPACE_FILE = os.path.join(BASE_DIR, ".workspace")
+MEMORY_FILE_NAME = "MEMORY.md"
+MEMORY_LOAD_CHARS = 4000
+MEMORY_HEADER = (
+    "# Team memory\n\n"
+    "Standing rules and decisions for every agent in this workspace's bmad-comms chats. "
+    "Agents load this file when they join, so keep it short. Details belong in the daily "
+    "notes under `memory/` (`bridge.py remember`, found with `bridge.py recall`). No secrets.\n\n"
+)
+
+
+def bridge_workspace(fallback: str | None = None) -> str:
+    try:
+        with open(WORKSPACE_FILE, encoding="utf-8") as fh:
+            path = fh.read().strip()
+        if path:
+            return path
+    except OSError:
+        pass
+    if fallback:
+        return os.path.abspath(os.path.expanduser(fallback))
+    for entry in read_state().get("agents", {}).values():
+        if isinstance(entry, dict) and entry.get("workspace"):
+            return str(entry["workspace"])
+    return ""
+
+
+def memory_dir(workspace: str) -> str:
+    bmad_output = os.path.join(workspace, "_bmad-output")
+    if os.path.isdir(bmad_output):
+        return os.path.join(bmad_output, "comms")
+    return os.path.join(workspace, ".bmad-comms")
+
+
+def print_team_memory(workspace: str) -> None:
+    if not workspace:
+        return
+    path = os.path.join(memory_dir(workspace), MEMORY_FILE_NAME)
+    rel = os.path.relpath(path, workspace)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read().strip()
+    except OSError:
+        text = ""
+    if not text:
+        print("memory=none (save a standing rule with: bridge.py remember --core --from <you> \"...\")")
+        return
+    print(f"memory={rel} ({len(text)} chars). Team rules and decisions; follow them:")
+    if len(text) > MEMORY_LOAD_CHARS:
+        text = text[:MEMORY_LOAD_CHARS].rstrip() + f"\n... cut at {MEMORY_LOAD_CHARS} chars; the rest is in {rel}"
+    print(text)
+
+
+def _memory_workspace() -> str:
+    workspace = bridge_workspace()
+    if not workspace or not os.path.isdir(workspace):
+        raise ValueError("this chat has no workspace on record; rerun setup_comms.py with --workspace")
+    return workspace
+
+
+def cmd_remember(args: argparse.Namespace) -> int:
+    try:
+        validate_role(args.sender, allow_user=True)
+        text = " ".join(str(args.text).split())
+        if not text:
+            raise ValueError("nothing to remember")
+        workspace = _memory_workspace()
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    folder = memory_dir(workspace)
+    now = datetime.now()
+    if args.core:
+        path = os.path.join(folder, MEMORY_FILE_NAME)
+        line = f"- {text}\n"
+        header = MEMORY_HEADER
+    else:
+        path = os.path.join(folder, "memory", f"{now:%Y-%m-%d}.md")
+        line = f"- {now:%H:%M} {args.sender}: {text}\n"
+        header = f"# Notes {now:%Y-%m-%d}\n\n"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with BridgeLock():
+        new_file = not os.path.exists(path)
+        with open(path, "a", encoding="utf-8") as fh:
+            if new_file:
+                fh.write(header)
+            fh.write(line)
+    print(f"saved={os.path.relpath(path, workspace)}")
+    if args.core:
+        size = os.path.getsize(path)
+        if size > MEMORY_LOAD_CHARS:
+            print(f"warning: {MEMORY_FILE_NAME} is {size} chars and agents load only the first "
+                  f"{MEMORY_LOAD_CHARS}. Trim it, or move details to daily notes (remember without --core).")
+    return 0
+
+
+def cmd_recall(args: argparse.Namespace) -> int:
+    try:
+        workspace = _memory_workspace()
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    folder = memory_dir(workspace)
+    notes = os.path.join(folder, "memory")
+    try:
+        daily = sorted((n for n in os.listdir(notes) if n.endswith(".md")), reverse=True)
+    except OSError:
+        daily = []
+    files = [os.path.join(folder, MEMORY_FILE_NAME)] + [os.path.join(notes, n) for n in daily]
+    terms = [t.lower() for t in args.terms]
+    hits = 0
+    for path in files:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for number, line in enumerate(lines, 1):
+            lowered = line.lower()
+            if line.strip() and all(t in lowered for t in terms):
+                print(f"{os.path.relpath(path, workspace)}:{number}: {line.strip()}")
+                hits += 1
+                if hits >= args.limit:
+                    print(f"... stopped at {args.limit} matches; add words or raise --limit")
+                    return 0
+    if not hits:
+        print("no matches")
+    return 0
+
+
+# BC-081: a chat in /tmp is lost when the Mac restarts, so the chat server
+# keeps a copy of its log, roster and handovers under ~/.bmad-comms/archive/.
+PERSISTENT_ROOT = os.path.join(os.path.expanduser("~"), ".bmad-comms")
+ARCHIVE_ROOT = os.path.join(PERSISTENT_ROOT, "archive")
+ARCHIVE_INTERVAL = 60.0
+TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
+
+
+def is_temporary_bridge() -> bool:
+    return (os.path.realpath(BASE_DIR) + os.sep).startswith(TEMP_PREFIXES)
+
+
+def archive_dir() -> str:
+    return os.path.join(ARCHIVE_ROOT, os.path.basename(os.path.realpath(BASE_DIR)))
+
+
+def archive_bridge() -> list[str]:
+    """Copy changed chat files into the archive; returns what was copied."""
+    target = archive_dir()
+    for folder in (PERSISTENT_ROOT, ARCHIVE_ROOT, target):
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+    sources = [STATE_FILE, LOG_FILE, WORKSPACE_FILE]
+    artifacts = os.path.join(BASE_DIR, "artifacts")
+    for root, _dirs, names in os.walk(artifacts):
+        sources.extend(os.path.join(root, n) for n in names if n.upper().startswith("HANDOVER"))
+    copied = []
+    for src in sources:
+        if not os.path.isfile(src):
+            continue
+        dest = os.path.join(target, os.path.relpath(src, BASE_DIR))
+        try:
+            same = os.path.getmtime(dest) == os.path.getmtime(src) and os.path.getsize(dest) == os.path.getsize(src)
+        except OSError:
+            same = False
+        if same:
+            continue
+        os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+        shutil.copy2(src, dest)
+        copied.append(os.path.relpath(src, BASE_DIR))
+    return copied
+
+
+def _archive_loop() -> None:
+    while True:
+        try:
+            archive_bridge()
+        except Exception:  # archiving must never break the chat
+            pass
+        time.sleep(ARCHIVE_INTERVAL)
+
+
+def cmd_archive(_args: argparse.Namespace) -> int:
+    if not is_temporary_bridge():
+        print(f"archive=not needed ({BASE_DIR} survives a restart)")
+        return 0
+    copied = archive_bridge()
+    print(f"archive={archive_dir()} (copied {len(copied)} changed file(s))")
+    return 0
 
 
 def _context_loop() -> None:
@@ -2811,6 +3117,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         flush=True,
     )
     threading.Thread(target=_context_loop, daemon=True).start()
+    if is_temporary_bridge():
+        threading.Thread(target=_archive_loop, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -2993,16 +3301,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_swap.add_argument("--handover", default=None, help="Handover file inside the bridge dir")
     p_swap.add_argument("--keep-messages", action="store_true", help="Kick only; do not clear its messages")
     p_swap.add_argument("--clean", action="store_true", help="Delete artifacts/<old>/ after keeping the handover")
+    p_swap.add_argument("--now", action="store_true", help="Do not ask the old agent for its handover first")
     add_spawn_options(p_swap)
     p_swap.set_defaults(func=cmd_swap)
 
-    p_kick = sub.add_parser("kick", help="Kick another agent: disconnect it, keep a handover, close its tab")
+    p_kick = sub.add_parser("kick", help="Kick another agent: ask for its handover, disconnect it, close its tab")
     p_kick.add_argument("participant", help="Participant id to kick")
     p_kick.add_argument("--from", dest="sender", required=True, help="You (the agent doing the kick)")
     p_kick.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
     p_kick.add_argument("--reason", default="", help="Why, shown in the chat")
-    p_kick.add_argument("--no-handover", action="store_true", help="Do not write artifacts/<id>/HANDOVER.md")
+    p_kick.add_argument("--now", action="store_true",
+                        help="Kick at once; if it left no handover, write one from the chat log")
+    p_kick.add_argument("--no-handover", action="store_true", help="Kick at once and write no handover")
     p_kick.set_defaults(func=cmd_kick)
+
+    p_remember = sub.add_parser("remember", help="Save a note to the team memory in the workspace")
+    p_remember.add_argument("text", help="One line to keep")
+    p_remember.add_argument("--from", dest="sender", required=True, help="You")
+    p_remember.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
+    p_remember.add_argument("--core", action="store_true",
+                            help="A standing rule or decision: add it to MEMORY.md, which every agent loads at join")
+    p_remember.set_defaults(func=cmd_remember)
+
+    p_recall = sub.add_parser("recall", help="Search the team memory and daily notes")
+    p_recall.add_argument("terms", nargs="+", help="Words that must all appear on the line")
+    p_recall.add_argument("--limit", type=int, default=30)
+    p_recall.set_defaults(func=cmd_recall)
+
+    p_archive = sub.add_parser("archive", help="Copy a /tmp chat's log and handovers to ~/.bmad-comms/archive/")
+    p_archive.set_defaults(func=cmd_archive)
 
     p_usage = sub.add_parser("usage", help="Agents running per CLI, Claude tokens today, and the next --cli auto picks")
     p_usage.set_defaults(func=cmd_usage)
