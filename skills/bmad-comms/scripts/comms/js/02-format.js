@@ -54,6 +54,14 @@ const isBusy = (agent) => {
   return !Number.isNaN(t) && Date.now() - t < 300_000;
 };
 
+// BC-082: the agent said what it's doing ("self"), or its CLI session is
+// mid-turn ("session"), even while a background `wait` keeps it "listening".
+const workingNote = (agent) => {
+  const note = agent && agent.working;
+  if (!note || typeof note !== "object" || agent.status === "kicked" || agent.status === "offline") return null;
+  return note;
+};
+
 const hashColorIndex = (role) => {
   let h = 0;
   for (const ch of String(role || "")) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;

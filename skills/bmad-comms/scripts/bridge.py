@@ -391,6 +391,31 @@ def touch_agent_locked(
     atomic_write_json(STATE_FILE, state)
 
 
+# BC-082: what an agent says it is working on. The `wait` heartbeat keeps the
+# status "listening", so a background listener can't hide a busy agent; the
+# note stays on the card until the agent reports an outcome or clears it.
+WORKING_TEXT_CHARS = 120
+WORK_END_STATUSES = {
+    "done", "fix_done", "answer", "passed", "failed", "handover",
+    "blocked", "needs_info", "leave",
+}
+
+
+def set_working(role: str, what: str | None) -> bool:
+    with BridgeLock():
+        state = read_state()
+        entry = state.get("agents", {}).get(role)
+        if not isinstance(entry, dict):
+            return False
+        if what:
+            entry["working"] = {"what": what[:WORKING_TEXT_CHARS], "since": now_iso()}
+        elif entry.pop("working", None) is None:
+            return True
+        state["updated_at"] = now_iso()
+        atomic_write_json(STATE_FILE, state)
+    return True
+
+
 def safe_attachment_name(name: str) -> str:
     base = os.path.basename(str(name or "image.png"))
     base = re.sub(r"[^A-Za-z0-9._-]", "_", base).strip("._") or "image"
@@ -553,6 +578,8 @@ def record_message(
             entry.setdefault("color", pick_agent_color(sender, agents))
             entry["last_seen"] = ts
             entry["last_seq"] = seq
+            if status in WORK_END_STATUSES:
+                entry.pop("working", None)
             agents[sender] = entry
         if status in KICK_STATUSES:
             # Mark targets as kicked immediately (they leave the online roster
@@ -898,6 +925,7 @@ def cmd_leave(args: argparse.Namespace) -> int:
         if entry:
             entry["status"] = "offline"
             entry["last_seen"] = ts
+            entry.pop("working", None)
             agents[role] = entry
         reason = args.message or (
             f"{name} left after being kicked." if was_kicked else f"{name} left the conversation."
@@ -945,7 +973,28 @@ def cmd_send(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    what = " ".join((args.working or "").split())
+    if what and record.get("from") not in ("user", "system"):
+        set_working(record["from"], what)
     print_record(record, args.json)
+    return 0
+
+
+def cmd_working(args: argparse.Namespace) -> int:
+    """Show what an agent is doing on its card, or clear it (BC-082)."""
+    what = " ".join((args.text or "").split())
+    if bool(what) == bool(args.clear):
+        print("give what you're working on, or --clear", file=sys.stderr)
+        return 2
+    try:
+        role = validate_role(args.role, allow_user=False)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if not set_working(role, None if args.clear else what):
+        print(f"{role!r} is not a participant; join first", file=sys.stderr)
+        return 2
+    print(f"working={role}: {what[:WORKING_TEXT_CHARS]}" if what else f"working={role}: cleared")
     return 0
 
 
@@ -991,7 +1040,9 @@ def cmd_read(args: argparse.Namespace) -> int:
         if not isinstance(agent, dict):
             continue
         cli = f" {agent['cli']}" if agent.get("cli") else ""
-        print(f"  {pid} \"{agent.get('name')}\" {agent.get('status')}{cli}")
+        working = agent.get("working") if isinstance(agent.get("working"), dict) else {}
+        doing = f" working: {working.get('what')}" if working.get("what") else ""
+        print(f"  {pid} \"{agent.get('name')}\" {agent.get('status')}{cli}{doing}")
     print(f"latest: {brief_line(state)}")
     return 0
 
@@ -1748,6 +1799,11 @@ CONTEXT_DIR = os.path.join(BASE_DIR, ".context")
 CONTEXT_INTERVAL = 15.0
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _context_cache: dict = {}
+_session_changed: dict = {}
+# BC-082: a session written in the last minute is mid-turn; a "working" note
+# whose session has been quiet for 15 minutes was forgotten, not finished.
+SESSION_ACTIVE_SECONDS = 60
+WORKING_STALE_SECONDS = 15 * 60
 
 
 def _read_json(path: str) -> dict:
@@ -1991,22 +2047,46 @@ def claude_context(sid: str) -> dict | None:
     return _context(name, used, total)
 
 
+def session_changed_at(info: dict) -> float:
+    """When the agent's CLI last wrote its session: it writes during a turn, not while idle."""
+    if info.get("cli") == "cursor":
+        db = _glob_one(os.path.join(cursor_home(), "chats"), info["id"], "store.db")
+        paths = [db, db + "-wal"] if db else []
+    else:
+        paths = [_glob_one(os.path.join(claude_home(), "projects"), f"{info['id']}.jsonl")]
+    times = []
+    for path in paths:
+        try:
+            times.append(os.path.getmtime(path))
+        except OSError:
+            pass
+    return max(times, default=0.0)
+
+
 def refresh_context() -> None:
     agents = read_state().get("agents", {})
     discover_agent_sessions(agents)
-    fresh = {}
+    fresh, changed = {}, {}
     for pid, info in _read_json(AGENT_SESSIONS_FILE).items():
         if pid not in agents or not isinstance(info, dict) or not SESSION_ID_RE.match(str(info.get("id", ""))):
             continue
         reader = cursor_context if info.get("cli") == "cursor" else claude_context
         try:
             ctx = reader(info["id"])
+            changed[pid] = session_changed_at(info)
         except Exception:  # a CLI format change must never break the chat
             ctx = None
         if ctx:
             fresh[pid] = ctx
     _context_cache.clear()
     _context_cache.update(fresh)
+    _session_changed.clear()
+    _session_changed.update(changed)
+    now = time.time()
+    for pid, at in changed.items():
+        entry = agents.get(pid)
+        if at and now - at > WORKING_STALE_SECONDS and isinstance(entry, dict) and entry.get("working"):
+            set_working(pid, None)  # said it was working, but its session has been quiet since
     nudge_full_contexts(fresh, agents)
 
 
@@ -2250,6 +2330,18 @@ def state_with_context() -> dict:
         entry = state.get("agents", {}).get(pid)
         if isinstance(entry, dict):
             entry["context"] = ctx
+    now = time.time()
+    for pid, entry in state.get("agents", {}).items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("status") in GONE_STATUSES:
+            entry.pop("working", None)
+            continue
+        idle = now - _session_changed[pid] if _session_changed.get(pid) else None
+        if isinstance(entry.get("working"), dict):
+            entry["working"]["source"] = "self"
+        elif idle is not None and idle < SESSION_ACTIVE_SECONDS:
+            entry["working"] = {"what": "", "source": "session"}
     return state
 
 
@@ -3231,7 +3323,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_send.add_argument("--details", default=None, help="JSON object string")
     p_send.add_argument("--session", default=None)
     p_send.add_argument("--json", action="store_true", help=JSON_FLAG_HELP)
+    p_send.add_argument("--working", default=None, metavar="WHAT",
+                        help="Also show this on your card as what you're working on")
     p_send.set_defaults(func=cmd_send)
+
+    p_working = sub.add_parser(
+        "working", help="Show on your card what you're working on (cleared by done/answer/... or --clear)")
+    p_working.add_argument("text", nargs="?", default="", help="What you're doing, in a few words")
+    p_working.add_argument("--as", dest="role", required=True)
+    p_working.add_argument("--clear", action="store_true", help="Clear the note")
+    p_working.set_defaults(func=cmd_working)
 
     p_read = sub.add_parser("read", help="Print participants and the latest message (--json: all of state.json)")
     p_read.add_argument("--json", action="store_true", help="Print the whole state.json")
