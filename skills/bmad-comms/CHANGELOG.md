@@ -1,6 +1,14 @@
 # bmad-comms changelog
 
-Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
+Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
+
+## 2026-12-28 — Tickets move to GitHub issues
+
+- **Date:** 2026-12-28
+- **Tickets:** owner request (bridge seq 1179, session 261224-course-subscription)
+- **Files:** `skills/bmad-comms/scripts/setup_comms.py`, `skills/bmad-comms/SUGGESTIONS.md`, `skills/bmad-comms/SKILL.md`, `references/maintaining.md`, `README.md`, `skills/bmad-comms/CHANGELOG.md`
+- **Title:** Tickets are GitHub issues; `SUGGESTIONS.md` is retired
+- **Body:** Every ticket from `SUGGESTIONS.md`, rebuilt from git history, is now an issue on VFTHV/BMAD-Comms with the same number (BC-001 is #1, BC-084 is #84). The 80 built tickets are closed as completed, each with its original text and the changelog entry and commit that built it; #23, #70, #83 and #84 stay open. `setup_comms.py` prints `open_tickets=` from `gh issue list` (`#N title; ...`, `none`, or `unknown` when `gh` is missing or offline, with a 10-second limit). `maintaining.md` and the README describe the new workflow: log with `gh issue create`, list issues on the changelog entry, close them with `Closes #N` in the commit. `SUGGESTIONS.md` is now a short pointer to the issues.
 
 ## 2026-12-28 — BC-082
 
