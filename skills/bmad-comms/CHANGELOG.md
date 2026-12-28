@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-28 — BC-077, BC-078, BC-079, BC-080, BC-081
+
+- **Date:** 2026-12-28
+- **Tickets:** BC-077, BC-078, BC-079, BC-080, BC-081
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `scripts/setup_comms.py`, `skills/bmad-comms/SKILL.md`, `references/managing-agents.md`, `references/remote-access.md`, `references/PROTOCOL.template.md`, `README.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Team memory, save before forgetting, startup load report, chats that survive a restart (ideas from OpenClaw)
+- **Body:** The team's memory now lives in the workspace (`_bmad-output/comms/`, or `.bmad-comms/` without BMAD output). `MEMORY.md` holds short standing rules and decisions and `join` prints it (up to 4,000 characters); daily notes in `memory/YYYY-MM-DD.md` are never loaded and are searched with `bridge.py recall <words>`. `bridge.py remember [--core] --from <id> "<line>"` writes either. Setup records the workspace in `<bridge>/.workspace`. `kick` and `swap` now first send an agent that is still here a `handover-request` and stop until it has written `artifacts/<id>/HANDOVER.md` or replied `--status handover`; `--now` skips that, and the log-built handover replaces one left by an earlier instance. `swap` uses the fresh handover by itself. The chat server sends each agent one `context` message from `system` when its context passes 70% (again only after it drops below 50%), asking it to save memory and its handover. Setup prints `startup_load=`: estimated tokens Cursor and Claude Code load into every agent (nested `AGENTS.md`, `CLAUDE.md` and its `@` imports, always-apply rules, this skill), the largest files, and a warning above 30K. New chats default to `~/.bmad-comms/bmad-comms-<branch>/`, which survives a restart; discovery searches `~/.bmad-comms` and `/tmp`, so existing `/tmp` chats keep working where they are. For a `/tmp` chat, the chat server copies `state.json`, `log.jsonl` and every handover to `~/.bmad-comms/archive/<folder>/` (owner-only permissions) every minute, and `bridge.py archive` or setup does it at once.
+
 ## 2026-12-28 — BC-075, BC-076
 
 - **Date:** 2026-12-28
