@@ -24,7 +24,8 @@ const chatActivity = (chat) => {
   const parts = [];
   if (counts.online) parts.push(`${counts.online} online`);
   if (counts.working) parts.push(`${counts.working} working`);
-  if (!parts.length) parts.push(chat.server_up ? "no agents online" : "server stopped");
+  if (chat.stopped_at) return "stopped";
+  if (!parts.length) parts.push(chat.server_up ? "no agents online" : "server off");
   return parts.join(", ");
 };
 

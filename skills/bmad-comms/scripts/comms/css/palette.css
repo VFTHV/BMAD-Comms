@@ -15,6 +15,7 @@
   --warn: #d97706;
   --off: #98a2b3;
   --danger: #dc2626;
+  --danger-ink: #ffffff;
   /* Per-participant palette (assigned on join; index matches bridge.py AGENT_PALETTE). */
   --agent-c0: #1d4ed8;
   --agent-c1: #15803d;
@@ -49,6 +50,7 @@
     --warn: #fbbf24;
     --off: #64748b;
     --danger: #f87171;
+    --danger-ink: #0f1216;
     --agent-c0: #60a5fa;
     --agent-c1: #4ade80;
     --agent-c2: #c084fc;

@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-28 — #84 (BC-084)
+
+- **Date:** 2026-12-28
+- **Tickets:** #84
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `scripts/hub.py`, `scripts/setup_comms.py`, `scripts/comms/hub/index.html`, `hub.css`, `hub.js`, `scripts/comms/css/palette.css`, `scripts/comms/js/19-chat-switch.js`, `SKILL.md`, `references/managing-agents.md`, `references/PROTOCOL.template.md`, `references/maintaining.md`, `README.md`, `CHANGELOG.md`
+- **Title:** Stop a whole chat to free its memory, from a terminal or the hub
+- **Body:** New `bridge.py stop-chat --from <user --owner|orchestrator|sys-admin> [--wait <s>] [--now] [--keep-servers]`, run with the target chat's own `bridge.py`. It asks every live agent (the chat page's card rules) to stop the servers it started and hand over, and returns until they reply, like `kick`; `--wait` then goes on with log-built handovers, `--now` skips asking. Then it kicks every agent (tabs close as for a kick), finds TCP listeners whose working folder is inside the chat's workspace or bridge folder and stops them (SIGTERM, then SIGKILL after 5 s), printing each with its ports and memory and the total freed. It skips the hub, every `bridge.py serve`, agent CLIs and apps under `/Applications`, and ignores a workspace that holds other chats. It posts one `system` note ("Chat stopped by ..."), sets `state.json` `stopped_at`/`stopped_by` and stops the chat's own server last: the pid in `.server_pid` must be a `bridge.py serve` (setup's check) for this very folder, so a stale pid can never stop another chat's server. `tester` and other agents are refused. A sender from another chat does not keep a card in the stopped chat. New `bridge.py reopen` clears the mark and posts "Chat reopened."; `setup_comms.py` runs it and prints `reopened=1`. Hub: each row has **Stop** (an inline confirm that takes focus on Cancel; Escape backs out) or, once stopped, a **Stopped** badge and **Start**; `POST /api/chats/<id>/stop` and `/start` (Origin required) run `stop-chat --from user --owner --via page --wait 120` or setup in the background, and the list shows the job and the result, also read out by a live region. Opening a stopped chat through the hub shows a page that points to Start instead of starting its server. Chats on an older `bridge.py` show no Stop. The switcher marks stopped chats. New palette color `--danger-ink` keeps the confirm button readable in dark mode.
+
 ## 2026-12-28 — #83 (BC-083)
 
 - **Date:** 2026-12-28

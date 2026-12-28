@@ -40,19 +40,57 @@ body {
 .hub-group + .hub-group { margin-top: 22px; }
 .hub-group h2 { margin: 0 0 8px 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hub-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.hub-item:has(.hub-chat:hover) { border-color: var(--accent); }
+.hub-item.is-stopped .hub-chat-title { color: var(--muted); }
 .hub-chat {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  min-width: 0;
   padding: 12px 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
 }
-.hub-chat:hover { border-color: var(--accent); }
 .hub-chat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-actions { padding: 0 12px 0 0; }
+.hub-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.hub-btn:hover:not(:disabled) { border-color: var(--accent); }
+.hub-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-btn:disabled { opacity: 0.55; cursor: default; }
+.hub-btn.quiet { background: transparent; color: var(--muted); }
+.hub-btn.quiet:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
+.hub-btn.danger { background: var(--danger); border-color: var(--danger); color: var(--danger-ink); font-weight: 600; }
+.hub-btn.danger:hover { filter: brightness(1.08); border-color: var(--danger); }
+.hub-confirm {
+  grid-column: 1 / -1;
+  margin: 0 14px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+.hub-confirm p { margin: 0 0 10px; max-width: 62ch; }
+.hub-confirm-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-job { grid-column: 1 / -1; margin: 0 14px 12px; color: var(--muted); font-size: 13px; }
+.hub-job.failed { color: var(--danger); }
 .dot {
   flex: none;
   width: 9px;
@@ -85,6 +123,14 @@ body {
 }
 .badge.stopped { color: var(--danger); border-color: currentColor; }
 .hub-empty { color: var(--muted); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .hub-error { margin: 0 0 12px; color: var(--danger); }
 .hub-error:empty { display: none; }
 code { font-family: var(--mono); font-size: 0.95em; }
@@ -92,4 +138,7 @@ code { font-family: var(--mono); font-size: 0.95em; }
   .hub-header { padding-left: 12px; padding-right: 12px; }
   .hub-main { padding-left: 10px; padding-right: 10px; }
   .hub-chat { padding: 12px; }
+  .hub-actions { padding-right: 10px; }
+  .hub-btn { min-height: 44px; padding: 0 16px; }
+  .hub-confirm, .hub-job { margin-left: 12px; margin-right: 12px; }
 }

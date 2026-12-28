@@ -30,6 +30,7 @@ import http.client
 import json
 import os
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -159,6 +160,11 @@ def server_port(bridge_dir: str) -> int | None:
     return int(text) if text.isdigit() else None
 
 
+def server_up(bridge_dir: str) -> bool:
+    port = server_port(bridge_dir)
+    return bool(port) and sc.health_ok(port, bridge_dir)
+
+
 def chat_summary(chat: dict) -> dict:
     bridge_dir = chat["bridge_dir"]
     state = _read_json(os.path.join(bridge_dir, "state.json"))
@@ -188,7 +194,124 @@ def chat_summary(chat: dict) -> dict:
         "last_message_at": state.get("timestamp") or state.get("updated_at") or "",
         "last_seq": state.get("seq") or 0,
         "path": f"c/{quote(chat['id'], safe='')}/",
+        "stopped_at": state.get("stopped_at") or "",
+        "stopped_by": state.get("stopped_by") or "",
+        "can_stop": supports_stop(bridge_dir),
+        "job": job_view(chat["id"]),
     }
+
+
+def is_stopped(bridge_dir: str) -> bool:
+    return bool(_read_json(os.path.join(bridge_dir, "state.json")).get("stopped_at"))
+
+
+def stopped_page(chat: dict) -> str:
+    from html import escape
+    title = escape(f"Comms {chat['id']}")
+    return ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            f"<title>{title} (stopped)</title><style>body{{font:15px/1.5 system-ui,sans-serif;"
+            "margin:0;padding:40px 20px;background:#0f1218;color:#e6e9ef}main{max-width:520px;margin:auto}"
+            "a{color:#7aa7ff}@media (prefers-color-scheme: light){body{background:#f6f7f9;color:#1b1f27}"
+            "a{color:#2f5fd0}}</style></head><body><main>"
+            f"<h1 style=\"font-size:18px\">{title} is stopped</h1>"
+            "<p>Its agents handed over and left, and its servers were stopped to free memory. "
+            "The history and files are kept.</p>"
+            "<p><a href=\"../../\">Back to all chats</a>, then press Start to reopen it.</p>"
+            "</main></body></html>")
+
+
+def supports_stop(bridge_dir: str) -> bool:
+    """Chats on a bridge.py older than BC-084 have no stop-chat command."""
+    try:
+        with open(os.path.join(bridge_dir, "bridge.py"), encoding="utf-8") as fh:
+            return "def cmd_stop_chat" in fh.read()
+    except OSError:
+        return False
+
+
+# ---------------------------------------------------------------- stop / start (BC-084)
+
+STOP_WAIT_SECONDS = 120
+_jobs: dict[str, dict] = {}
+_jobs_lock = threading.Lock()
+
+
+def job_view(cid: str) -> dict | None:
+    with _jobs_lock:
+        job = _jobs.get(cid)
+        return dict(job) if job else None
+
+
+def _last_json(text: str) -> dict | None:
+    """The JSON object a command printed last."""
+    start = text.rfind("\n{")
+    for chunk in (text[start + 1:] if start >= 0 else "", text):
+        try:
+            data = json.loads(chunk.strip())
+            return data if isinstance(data, dict) else None
+        except ValueError:
+            continue
+    return None
+
+
+def _stop_text(result: dict | None) -> str:
+    if not result:
+        return "Stopped."
+    if result.get("already_stopped"):
+        return "It was already stopped."
+    text = str(result.get("text") or "").strip()
+    return f"Stopped: {text}" if text else "Stopped."
+
+
+def run_job(cid: str, kind: str, command: list[str]) -> tuple[dict, bool]:
+    """Run stop-chat or setup for a chat in the background. Returns
+    (the job, whether it started now); one job per chat at a time."""
+    with _jobs_lock:
+        job = _jobs.get(cid)
+        if job and job["state"] == "running":
+            return dict(job), False
+        job = {"kind": kind, "state": "running", "started_at": now_iso(), "text": ""}
+        _jobs[cid] = job
+
+    def work():
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=STOP_WAIT_SECONDS + 300,
+                                 stdin=subprocess.DEVNULL)
+            ok = out.returncode == 0
+            if kind == "stop":
+                text = _stop_text(_last_json(out.stdout)) if ok else (out.stderr or out.stdout).strip()[-300:]
+            else:
+                text = "Started." if ok else (out.stderr or out.stdout).strip()[-300:]
+        except (OSError, subprocess.SubprocessError) as exc:
+            ok, text = False, str(exc)
+        print(f"{now_text()} {kind} {cid}: {'done' if ok else 'failed'}: {text}", flush=True)
+        with _jobs_lock:
+            job.update(state="done" if ok else "failed", finished_at=now_iso(), text=text)
+
+    threading.Thread(target=work, daemon=True).start()
+    return dict(job), True
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def stop_command(chat: dict, now: bool) -> list[str]:
+    cmd = [sys.executable, os.path.join(chat["bridge_dir"], "bridge.py"), "stop-chat",
+           "--from", "user", "--owner", "--via", "page"]
+    return cmd + (["--now"] if now else ["--wait", str(STOP_WAIT_SECONDS)])
+
+
+def start_command(chat: dict, hub_port: int) -> list[str]:
+    bridge_dir = chat["bridge_dir"]
+    state = _read_json(os.path.join(bridge_dir, "state.json"))
+    workspace = sc.read_bridge_workspace(bridge_dir)
+    if not workspace:
+        raise RuntimeError("this chat has no workspace recorded")
+    return [sys.executable, os.path.join(SCRIPTS_DIR, "setup_comms.py"), "--bridge-dir", bridge_dir,
+            "--workspace", workspace, "--session", str(state.get("session") or os.path.basename(bridge_dir)),
+            "--skip-command-sync", "--hub-port", str(hub_port)]
 
 
 def _short_path(path: str) -> str:
@@ -379,6 +502,14 @@ def make_handler(home: str, roots: list[str] | None, page: bytes):
             return None
 
         def _proxy(self, chat: dict, rest: str, body: bytes | None):
+            # BC-084: a stopped chat stays stopped until someone presses Start.
+            if is_stopped(chat["bridge_dir"]) and not server_up(chat["bridge_dir"]):
+                msg = "This chat is stopped. Go back to all chats and press Start to reopen it."
+                if rest.startswith("/api/") or rest.startswith("/attachments/"):
+                    self._json({"error": msg, "stopped": True}, 409)
+                else:
+                    self._send(409, stopped_page(chat).encode("utf-8"), "text/html; charset=utf-8")
+                return
             try:
                 port = ensure_chat_server(chat["bridge_dir"])
             except (RuntimeError, OSError) as exc:
@@ -412,6 +543,35 @@ def make_handler(home: str, roots: list[str] | None, page: bytes):
                 extra["Location"] = f"/c/{quote(chat['id'], safe='')}{location}"
             self._send(resp.status, data, resp.getheader("Content-Type") or "application/octet-stream", extra)
 
+        def _chat_action(self, rest: str, body: bytes | None):
+            """POST /api/chats/<id>/stop {"now": bool} and /api/chats/<id>/start (BC-084)."""
+            cid, _, action = rest.partition("/")
+            chat = self._chat(unquote(cid))
+            if not chat or action not in ("stop", "start"):
+                self._json({"error": "not found"}, 404)
+                return
+            # Only this hub's own page may press the buttons (no cross-site form posts).
+            if not self.headers.get("Origin"):
+                self._json({"error": "send this from the hub page"}, 403)
+                return
+            try:
+                payload = json.loads((body or b"{}").decode("utf-8") or "{}")
+            except ValueError:
+                payload = {}
+            if action == "stop":
+                if not supports_stop(chat["bridge_dir"]):
+                    self._json({"error": "this chat's bridge.py is older than stop-chat; rerun setup for it first"}, 409)
+                    return
+                command = stop_command(chat, bool(isinstance(payload, dict) and payload.get("now")))
+            else:
+                try:
+                    command = start_command(chat, self.server.server_port)
+                except RuntimeError as exc:
+                    self._json({"error": str(exc)}, 409)
+                    return
+            job, started = run_job(chat["id"], action, command)
+            self._json({"job": job, "started": started}, 202 if started else 409)
+
         def _route(self, body: bytes | None):
             parsed = urlparse(self.path)
             path = parsed.path
@@ -430,6 +590,9 @@ def make_handler(home: str, roots: list[str] | None, page: bytes):
                 return
             if path == "/api/chats" and self.command in ("GET", "HEAD"):
                 self._json({"hub": True, "chats": list_chats(roots)})
+                return
+            if path.startswith("/api/chats/") and self.command == "POST":
+                self._chat_action(path[len("/api/chats/"):], body)
                 return
             if path.startswith(LEGACY_PREFIXES):
                 chat = self._referer_chat()
