@@ -139,7 +139,7 @@ const formatRecipientsHtml = (to) => {
 const messageHtml = (entry) => {
   const from = entry.from || "unknown";
   const isUser = from === "user";
-  const isSystem = ["join", "leave", "idle", "clear"].includes(entry.status) || from === "system";
+  const isSystem = ["join", "leave", "idle", "clear", "rename"].includes(entry.status) || from === "system";
   const toParts = parseRecipients(entry.to);
   const attrs = `data-seq="${esc(entry.seq)}" data-from="${esc(from)}" data-to="${esc(JSON.stringify(toParts))}" data-ts="${esc(entry.timestamp || "")}"`;
   if (isSystem) {

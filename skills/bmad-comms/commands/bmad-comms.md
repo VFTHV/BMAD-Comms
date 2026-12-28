@@ -1,6 +1,6 @@
 ---
-description: Create or join the bmad-comms multi-agent bridge (orchestrator, fixer/Amelia, browser tester, sys-admin, user chat UI, any added agent)
-argument-hint: "[tester|fixer|dev|orchestrator|sys-admin] [--role name] [--id participant] [--kind kind] [--name display] [--bridge-dir path] [--session label] [--reset] [--build]"
+description: Create or join the bmad-comms chat that runs BMAD as a team (orchestrator with BMAD personas, Amelia the developer, Nora the browser tester, Felix the sysadmin, user chat UI, any added agent)
+argument-hint: "[orchestrator|dev|tester|sys-admin] [--role name] [--id participant] [--kind kind] [--name display] [--bridge-dir path] [--session label] [--reset] [--build]"
 ---
 
 Read `~/.agents/skills/bmad-comms/SKILL.md` and follow it exactly for the request below. Read files under its `references/` folder only when the task needs them.
