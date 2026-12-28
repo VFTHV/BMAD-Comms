@@ -642,6 +642,7 @@ def clear_participant(sender: str, participant: str) -> dict:
         if sender not in ("user", "system"):
             write_last_seq(sender, seq)
     close_agent_tabs([pid])
+    forget_agent_session(pid)
     return record
 
 
@@ -805,6 +806,7 @@ def cmd_join(args: argparse.Namespace) -> int:
     session_id, cli = current_iterm_session(), current_agent_cli()
     if session_id and cli:
         remember_iterm_session(role, session_id, cli)
+    remember_agent_session(role)
     return 0
 
 
@@ -1111,7 +1113,7 @@ def build_spawn(
             " It replaces the agent that worked before you."
         )
     if cli == "claude":
-        parts = [binary, "-n", name]
+        parts = [binary, "-n", name, "--settings", claude_status_settings(workspace)]
         if permission_mode:
             parts += ["--permission-mode", permission_mode]
     else:
@@ -1462,6 +1464,7 @@ def cmd_swap(args: argparse.Namespace) -> int:
                                details={"swap": True, "new": new_id})
             else:
                 clear_participant(args.sender, old)
+            forget_agent_session(old)
             if new_tab:
                 remember_iterm_session(new_id, new_tab["session"], new_tab["cli"])
             if old_tab:
@@ -1546,6 +1549,341 @@ def cmd_kick(args: argparse.Namespace) -> int:
     print(json.dumps({"kicked": target, "seq": record["seq"],
                       "handover": record["details"]["handover"],
                       "tab": "closes in about 15 seconds" if had_tab else "no iTerm tab recorded for it"}, indent=2))
+    return 0
+
+
+# BC-069: each agent's model and context usage, read by the chat server so
+# agents do no extra work. Only token counts and model names are kept.
+AGENT_SESSIONS_FILE = os.path.join(BASE_DIR, ".agent_sessions.json")
+CONTEXT_DIR = os.path.join(BASE_DIR, ".context")
+CONTEXT_INTERVAL = 15.0
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+_context_cache: dict = {}
+
+
+def _read_json(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def claude_home() -> str:
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+
+
+def cursor_home() -> str:
+    return os.environ.get("CURSOR_CONFIG_DIR") or os.path.expanduser("~/.cursor")
+
+
+def current_agent_session() -> dict | None:
+    cli = current_agent_cli()
+    key = {"claude": "CLAUDE_CODE_SESSION_ID", "cursor": "CURSOR_CONVERSATION_ID"}.get(cli or "")
+    sid = os.environ.get(key, "") if key else ""
+    return {"cli": cli, "id": sid} if SESSION_ID_RE.match(sid) else None
+
+
+def _save_agent_session(participant: str, info: dict) -> None:
+    try:
+        with BridgeLock():
+            sessions = _read_json(AGENT_SESSIONS_FILE)
+            if sessions.get(participant) == info:
+                return
+            sessions = {k: v for k, v in sessions.items() if v != info}
+            sessions[participant] = info
+            atomic_write_json(AGENT_SESSIONS_FILE, sessions)
+    except OSError:
+        pass
+
+
+def remember_agent_session(participant: str) -> None:
+    info = current_agent_session()
+    if info and _read_json(AGENT_SESSIONS_FILE).get(participant) != info:
+        _save_agent_session(participant, info)
+
+
+def forget_agent_session(participant: str) -> None:
+    try:
+        with BridgeLock():
+            sessions = _read_json(AGENT_SESSIONS_FILE)
+            if sessions.pop(participant, None) is not None:
+                atomic_write_json(AGENT_SESSIONS_FILE, sessions)
+    except OSError:
+        pass
+
+
+def _session_on_tty(tty: str, cli: str) -> str:
+    try:
+        out = subprocess.run(["ps", "-o", "pid=", "-t", os.path.basename(tty)],
+                             capture_output=True, text=True, timeout=5).stdout
+        pids = [p for p in out.split() if p.isdigit()]
+        if cli == "claude":
+            for pid in pids:
+                sid = _read_json(os.path.join(claude_home(), "sessions", f"{pid}.json")).get("sessionId")
+                if isinstance(sid, str) and SESSION_ID_RE.match(sid):
+                    return sid
+            return ""
+        if not pids:
+            return ""
+        files = subprocess.run(["lsof", "-Fn", "-p", ",".join(pids)],
+                               capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    match = re.search(r"/chats/[^/]+/([A-Za-z0-9-]{8,64})/store\.db", files)
+    return match.group(1) if match else ""
+
+
+_discovery_tried: dict = {}
+
+
+def discover_agent_sessions(agents: dict) -> None:
+    """Find the CLI session of agents that joined before BC-069, via their iTerm tab."""
+    known = _read_json(AGENT_SESSIONS_FILE)
+    for pid, tab in read_iterm_sessions().items():
+        entry = agents.get(pid)
+        if pid in known or not isinstance(entry, dict) or entry.get("status") in ("kicked", "offline"):
+            continue
+        now = time.monotonic()
+        if now - _discovery_tried.get(tab["session"], -1e9) < 120:
+            continue
+        _discovery_tried[tab["session"]] = now
+        tty = _iterm(_session_block(tab["session"], "return tty of s"), timeout=5)
+        sid = _session_on_tty(tty, tab["cli"]) if tty else ""
+        if sid:
+            _save_agent_session(pid, {"cli": tab["cli"], "id": sid})
+
+
+def _glob_one(root: str, *parts: str) -> str:
+    try:
+        for name in os.listdir(root):
+            path = os.path.join(root, name, *parts)
+            if os.path.exists(path):
+                return path
+    except OSError:
+        pass
+    return ""
+
+
+def _proto_fields(buf: bytes):
+    i = 0
+
+    def varint() -> int:
+        nonlocal i
+        value = shift = 0
+        while True:
+            byte = buf[i]
+            i += 1
+            value |= (byte & 0x7F) << shift
+            if byte < 0x80:
+                return value
+            shift += 7
+
+    while i < len(buf):
+        key = varint()
+        field, wire = key >> 3, key & 7
+        if wire == 0:
+            yield field, varint()
+        elif wire == 2:
+            size = varint()
+            yield field, buf[i:i + size]
+            i += size
+        elif wire == 1:
+            i += 8
+        elif wire == 5:
+            i += 4
+        else:
+            return
+
+
+def _context(model: str, used: int, total: int) -> dict | None:
+    if not total or total <= 0 or used is None or used < 0:
+        return None
+    return {"model": model or "", "used": int(used), "total": int(total),
+            "percent": round(min(100.0, used * 100.0 / total), 1)}
+
+
+def cursor_context(sid: str) -> dict | None:
+    """Read token_details (field 5: used 1, max 2) from the Cursor CLI chat store."""
+    import sqlite3
+    path = _glob_one(os.path.join(cursor_home(), "chats"), sid, "store.db")
+    if not path:
+        return None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
+        try:
+            meta = json.loads(bytes.fromhex(db.execute("SELECT value FROM meta WHERE key='0'").fetchone()[0]))
+            row = db.execute("SELECT data FROM blobs WHERE id=?", (meta.get("latestRootBlobId"),)).fetchone()
+        finally:
+            db.close()
+        if not row:
+            return None
+        details = next((v for f, v in _proto_fields(bytes(row[0])) if f == 5 and isinstance(v, bytes)), b"")
+        nums = {f: v for f, v in _proto_fields(details) if isinstance(v, int)}
+    except (sqlite3.Error, ValueError, TypeError, IndexError, KeyError):
+        return None
+    model = str(meta.get("lastUsedModel") or "")
+    configured = _read_json(os.path.join(cursor_home(), "cli-config.json")).get("model")
+    if isinstance(configured, dict) and configured.get("modelId") == model and configured.get("displayName"):
+        model = str(configured["displayName"])
+    elif model == "default":
+        model = "Auto"
+    return _context(model, nums.get(1, 0), nums.get(2, 0))
+
+
+_claude_models: dict = {}
+
+
+def claude_model_info(model: str) -> dict:
+    if model not in _claude_models:
+        folder = os.path.join(claude_home(), "cache", "model-catalog")
+        try:
+            names = sorted((n for n in os.listdir(folder) if n.endswith("-cc.json")),
+                           key=lambda n: -os.path.getmtime(os.path.join(folder, n)))
+        except OSError:
+            names = []
+        for name in names:
+            config = (_read_json(os.path.join(folder, name)).get("catalog") or {}).get("config") or {}
+            for item in config.get("models") or []:
+                if isinstance(item, dict) and item.get("id") and item["id"] not in _claude_models:
+                    _claude_models[item["id"]] = {
+                        "name": item.get("name") or item["id"],
+                        "total": (item.get("runtime") or {}).get("max_input_tokens") or 0,
+                    }
+        _claude_models.setdefault(model, {"name": model, "total": 0})
+    return _claude_models[model]
+
+
+def claude_context(sid: str) -> dict | None:
+    reported = _read_json(os.path.join(CONTEXT_DIR, f"{sid}.json"))
+    path = _glob_one(os.path.join(claude_home(), "projects"), f"{sid}.jsonl")
+    used, model = None, ""
+    if path:
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - 4 * 1024 * 1024))
+                lines = fh.read().splitlines()
+        except OSError:
+            lines = []
+        for raw in reversed(lines):
+            if b'"usage"' not in raw and b"compact_boundary" not in raw:
+                continue
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict) or rec.get("isSidechain"):
+                continue
+            if rec.get("subtype") == "compact_boundary" and used is None:
+                post = (rec.get("compactMetadata") or {}).get("postTokens")
+                if isinstance(post, int):
+                    used = post
+                continue
+            msg = rec.get("message") if rec.get("type") == "assistant" else None
+            usage = msg.get("usage") if isinstance(msg, dict) else None
+            if not isinstance(usage, dict) or str(msg.get("model", "")).startswith("<"):
+                continue
+            model = str(msg.get("model") or "")
+            if used is None:
+                used = sum(int(usage.get(k) or 0) for k in
+                           ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            break
+    if used is None:
+        used = reported.get("used")
+    model = model or reported.get("model_id") or ""
+    if used is None or not model:
+        return None
+    info = claude_model_info(model)
+    same = reported.get("model_id") == model
+    total = (reported.get("total") if same else 0) or info["total"] or (1_000_000 if used > 200_000 else 200_000)
+    name = (reported.get("model") if same else "") or info["name"]
+    return _context(name, used, total)
+
+
+def refresh_context() -> None:
+    agents = read_state().get("agents", {})
+    discover_agent_sessions(agents)
+    fresh = {}
+    for pid, info in _read_json(AGENT_SESSIONS_FILE).items():
+        if pid not in agents or not isinstance(info, dict) or not SESSION_ID_RE.match(str(info.get("id", ""))):
+            continue
+        reader = cursor_context if info.get("cli") == "cursor" else claude_context
+        try:
+            ctx = reader(info["id"])
+        except Exception:  # a CLI format change must never break the chat
+            ctx = None
+        if ctx:
+            fresh[pid] = ctx
+    _context_cache.clear()
+    _context_cache.update(fresh)
+
+
+def _context_loop() -> None:
+    while True:
+        try:
+            refresh_context()
+        except Exception:
+            pass
+        time.sleep(CONTEXT_INTERVAL)
+
+
+def state_with_context() -> dict:
+    state = read_state()
+    for pid, ctx in list(_context_cache.items()):
+        entry = state.get("agents", {}).get(pid)
+        if isinstance(entry, dict):
+            entry["context"] = ctx
+    return state
+
+
+def _owner_claude_status_line(workspace: str) -> str:
+    for path in (os.path.join(workspace, ".claude", "settings.local.json"),
+                 os.path.join(workspace, ".claude", "settings.json"),
+                 os.path.join(claude_home(), "settings.json")):
+        line = _read_json(path).get("statusLine")
+        if isinstance(line, dict) and line.get("command"):
+            return str(line["command"])
+    return ""
+
+
+def claude_status_settings(workspace: str) -> str:
+    command = f"{shlex.quote(sys.executable)} {shlex.quote(os.path.abspath(__file__))} status-line"
+    owner = _owner_claude_status_line(workspace)
+    if owner:
+        command += f" --then={shlex.quote(owner)}"
+    return json.dumps({"statusLine": {"type": "command", "command": command}})
+
+
+def cmd_status_line(args: argparse.Namespace) -> int:
+    """Claude Code status line: save the context window size, then show the
+    owner's own status line or a short model and usage summary."""
+    raw = sys.stdin.read()
+    summary = ""
+    try:
+        data = json.loads(raw)
+        sid = str(data.get("session_id") or "")
+        model = data.get("model") or {}
+        window = data.get("context_window") or {}
+        info = {"model_id": model.get("id") or "", "model": model.get("display_name") or model.get("id") or "",
+                "used": window.get("total_input_tokens") or 0, "total": window.get("context_window_size") or 0}
+        if SESSION_ID_RE.match(sid) and info["total"]:
+            path = os.path.join(CONTEXT_DIR, f"{sid}.json")
+            if _read_json(path) != info:
+                os.makedirs(CONTEXT_DIR, exist_ok=True)
+                atomic_write_json(path, info)
+            summary = f"{info['model']} · {info['used'] * 100 / info['total']:.1f}%"
+    except (ValueError, TypeError, AttributeError, OSError):
+        pass
+    if args.then:
+        try:
+            result = subprocess.run(args.then, shell=True, input=raw, capture_output=True, text=True, timeout=5)
+            sys.stdout.write(result.stdout)
+            return 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+    print(summary)
     return 0
 
 
@@ -1704,6 +2042,8 @@ def cmd_wait(args: argparse.Namespace) -> int:
         if kick_rec is not None:
             print(json.dumps(kick_rec, indent=2))
         return 3
+    if isinstance(cur_entry, dict):
+        remember_agent_session(as_agent)
 
     deadline = time.monotonic() + max(0.0, args.timeout)
     interval = max(0.2, args.interval or POLL_INTERVAL)
@@ -2184,7 +2524,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 )
                 return
             if parsed.path == "/api/state":
-                self._json(read_state())
+                self._json(state_with_context())
                 return
             if parsed.path == "/api/whisper-settings":
                 self._json(public_whisper_settings(read_whisper_settings()))
@@ -2354,6 +2694,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         f"(bridge_dir={BASE_DIR})",
         flush=True,
     )
+    threading.Thread(target=_context_loop, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -2538,6 +2879,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_usage = sub.add_parser("usage", help="Agents running per CLI, Claude tokens today, and the next --cli auto picks")
     p_usage.set_defaults(func=cmd_usage)
 
+    p_status = sub.add_parser("status-line", help=argparse.SUPPRESS)
+    p_status.add_argument("--then", default="")
+    p_status.set_defaults(func=cmd_status_line)
     p_close = sub.add_parser("close-tabs", help=argparse.SUPPRESS)
     p_close.add_argument("--delay", type=int, default=15)
     p_close.add_argument("--targets", required=True)

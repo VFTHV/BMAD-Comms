@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-27 — BC-069
+
+- **Date:** 2026-12-27
+- **Tickets:** BC-069
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `skills/bmad-comms/scripts/comms/js/05-participants.js`, `css/sidebar.css`, `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Context usage and model on participant cards
+- **Body:** Participant cards show each agent's model and context usage as a bar, percentage and token count. The chat server collects it every 15 seconds without any work from the agents.
+
 ## 2026-12-27 — BC-068
 
 - **Date:** 2026-12-27
