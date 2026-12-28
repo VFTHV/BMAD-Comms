@@ -1,6 +1,7 @@
 // BC-065: keep To, Type and the unsent text across reloads. localStorage is
 // scoped to this page's host:port (one per chat); file:// pages add the port.
-const composerKey = `bmad-comms-composer${location.protocol === "file:" ? `-${DEFAULT_PORT}` : ""}`;
+// Under the hub every chat shares one origin, so the key names the chat (BC-083).
+const composerKey = `bmad-comms-composer${location.protocol === "file:" ? `-${DEFAULT_PORT}` : ""}${HUB_CHAT_ID ? `-${HUB_CHAT_ID}` : ""}`;
 
 const readComposerState = () => {
   try {

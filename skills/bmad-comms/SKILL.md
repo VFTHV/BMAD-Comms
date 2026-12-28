@@ -37,7 +37,7 @@ The orchestrator and Amelia follow the BMAD skills installed in the project (`bm
 **Keep your context small.** Read only this file to join. The files under `references/` are read only when the task needs them:
 - `references/managing-agents.md`: spawn, kick, clear, swap heads (orchestrator, or anyone asked to do these).
 - `references/maintaining.md`: changing this skill, tickets (GitHub issues) and builds, install, chat page source (sys-admin).
-- `references/remote-access.md`: opening the chat on a phone via Tailscale.
+- `references/remote-access.md`: opening the chats on a phone via Tailscale (through the hub).
 - `<BRIDGE_DIR>/PROTOCOL.md`: full bridge and CLI reference. Look things up in it; do not read it whole.
 
 ## Arguments
@@ -68,7 +68,7 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
    ```bash
    python3 ~/.agents/skills/bmad-comms/scripts/setup_comms.py --bridge-dir "<BRIDGE_DIR>" --workspace "<WORKSPACE>" --session "<SESSION>"
    ```
-   It prints `server_url=`, `state_existed=`, `artifacts_dir=`, `open_tickets=` and `startup_load=` (estimated tokens Cursor and Claude load into every agent before the chat, largest files in `startup_load_top=`). If it prints `startup_load_warning=`, tell the owner which large files could load on demand instead. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
+   It prints `server_url=`, `hub_url=` (one page listing every chat, with a switcher; `hub_chat_url=` is this chat on it), `state_existed=`, `artifacts_dir=`, `open_tickets=` and `startup_load=` (estimated tokens Cursor and Claude load into every agent before the chat, largest files in `startup_load_top=`). If it prints `startup_load_warning=`, tell the owner which large files could load on demand instead. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
 4. **Open tickets:** if `open_tickets` is not `none` and `--build` was not given, tell the user the ids and titles and ask whether to implement any. They are GitHub issues on the skill repo; `open_tickets` already lists them. With `--build`, follow `references/maintaining.md`.
 5. **Join and announce:**
    ```bash

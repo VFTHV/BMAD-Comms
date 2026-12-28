@@ -223,6 +223,124 @@ def ensure_server(
     )
 
 
+# BC-083: one hub serves every chat on a fixed port. It lives in
+# ~/.bmad-comms/hub/ (pid, port, code hash, token, remote setting, log).
+HUB_DEFAULT_PORT = 8764
+
+
+def hub_home() -> str:
+    return os.path.join(PERSISTENT_ROOT, "hub")
+
+
+def hub_health(port: int, home: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/hub/health", timeout=0.8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return bool(data.get("hub")) and os.path.realpath(
+            data.get("home", "")
+        ) == os.path.realpath(home)
+    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError):
+        return False
+
+
+def stop_recorded_hub(home: str, port: int) -> bool:
+    """Stop the hub recorded in <home>/.hub_pid, if it is our hub."""
+    pid_text = read_small(os.path.join(home, ".hub_pid"))
+    if not pid_text.isdigit():
+        return False
+    pid = int(pid_text)
+    try:
+        cmd = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=2.0
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        cmd = ""
+    if "hub.py" not in cmd or "serve" not in cmd:
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if not hub_health(port, home):
+            return True
+        time.sleep(0.1)
+    return not hub_health(port, home)
+
+
+def hub_remote_hosts(home: str) -> list[str]:
+    """The Tailscale address the hub listens on, from its remote setting."""
+    try:
+        with open(os.path.join(home, "remote.json"), encoding="utf-8") as fh:
+            remote = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    if isinstance(remote, dict) and remote.get("mode") in ("tailscale", "tailscale-https") and remote.get("ip"):
+        return [str(remote["ip"])]
+    return []
+
+
+def ensure_hub(scripts_dir: str, port: int) -> tuple[int, bool]:
+    """Reuse the running hub or start it (BC-083). Returns (port, reused).
+    A hub whose code, port or listen addresses changed is restarted. It
+    listens on Tailscale only when its own remote setting says so."""
+    import fcntl
+
+    from hub import code_hash
+
+    home = hub_home()
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    extra_hosts = hub_remote_hosts(home)
+    want = code_hash() + ("|" + ",".join(extra_hosts) if extra_hosts else "")
+    port_file = os.path.join(home, ".hub_port")
+    pid_file = os.path.join(home, ".hub_pid")
+    hash_file = os.path.join(home, ".hub_code_hash")
+    with open(os.path.join(home, ".hub.lock"), "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        existing = read_small(port_file)
+        if existing.isdigit() and hub_health(int(existing), home):
+            if int(existing) == port and read_small(hash_file) == want:
+                return port, True
+            stop_recorded_hub(home, int(existing))
+        if not port_free(port):
+            raise RuntimeError(f"port {port} is in use by another program; pass --hub-port")
+        log_path = os.path.join(home, "server.log")
+        with open(log_path, "ab") as log_fh:
+            proc = subprocess.Popen(
+                [sys.executable, os.path.join(scripts_dir, "hub.py"), "serve",
+                 "--port", str(port), "--home", home]
+                + [arg for host in extra_hosts for arg in ("--also-host", host)],
+                cwd=home,
+                stdin=subprocess.DEVNULL,
+                stdout=log_fh,
+                stderr=log_fh,
+                start_new_session=True,
+            )
+        with open(port_file, "w", encoding="utf-8") as fh:
+            fh.write(str(port))
+        with open(pid_file, "w", encoding="utf-8") as fh:
+            fh.write(str(proc.pid))
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            if hub_health(port, home):
+                with open(hash_file, "w", encoding="utf-8") as fh:
+                    fh.write(want)
+                return port, False
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
+    raise RuntimeError(f"the hub did not start on 127.0.0.1:{port}; see {log_path}")
+
+
+def saved_remote_mode(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh).get("mode")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def sanitize_branch(name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", name or "")
     return cleaned or "detached"
@@ -260,12 +378,16 @@ def read_bridge_workspace(bridge_dir: str) -> str:
 
 # BC-081: new chats live here and survive a restart; older chats in /tmp are
 # still found and keep working where they are.
-PERSISTENT_ROOT = os.path.join(os.path.expanduser("~"), ".bmad-comms")
+# BMAD_COMMS_HOME moves it, e.g. to try the hub on scratch chats (BC-083).
+PERSISTENT_ROOT = os.path.abspath(os.path.expanduser(
+    os.environ.get("BMAD_COMMS_HOME") or os.path.join("~", ".bmad-comms")))
 
 
-def iter_bridge_dirs() -> list[str]:
+def iter_bridge_dirs(roots: list[str] | tuple[str, ...] | None = None) -> list[str]:
+    """Chat folders: a folder whose name holds "comms" and that has state.json,
+    directly in /tmp or ~/.bmad-comms (or the given roots)."""
     found: list[str] = []
-    for root in ("/tmp", PERSISTENT_ROOT):
+    for root in roots or ("/tmp", PERSISTENT_ROOT):
         try:
             names = os.listdir(root)
         except OSError:
@@ -475,6 +597,17 @@ def main() -> int:
     parser.add_argument("--target", default="the project", help="Project/feature label for templates")
     parser.add_argument("--port", type=int, default=None, help="Preferred chat UI port")
     parser.add_argument(
+        "--hub",
+        action="store_true",
+        help="Also start or reuse the hub for a chat outside ~/.bmad-comms, e.g. an older /tmp chat",
+    )
+    parser.add_argument(
+        "--hub-port",
+        type=int,
+        default=HUB_DEFAULT_PORT,
+        help=f"Port of the hub that lists and serves every chat (default {HUB_DEFAULT_PORT})",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Reset state.json/log.jsonl and start a fresh conversation",
@@ -498,8 +631,8 @@ def main() -> int:
         "--remote",
         choices=("tailscale", "tailscale-https", "off"),
         default=None,
-        help="Reach the chat from your other devices over Tailscale, or turn that off "
-        "(default: keep the saved choice)",
+        help="Reach the chat from your other devices over Tailscale (through the hub when "
+        "the chat uses it), or turn that off (default: keep the saved choice)",
     )
     args = parser.parse_args()
 
@@ -593,13 +726,19 @@ def main() -> int:
     with open(os.path.join(bridge_dir, "comms.html"), "w", encoding="utf-8") as fh:
         fh.write(html)
 
-    remote_file = os.path.join(bridge_dir, ".remote_access")
+    # BC-083: chats under ~/.bmad-comms (or with --hub) also get the hub,
+    # one server for every chat. Their remote access is the hub's: only the
+    # hub listens on this Mac's Tailscale address, with one token, and chat
+    # servers stay on 127.0.0.1. A chat that already has its own remote
+    # access (`.remote_access`) keeps it exactly as it was.
+    home = hub_home()
+    in_home = (os.path.realpath(bridge_dir) + os.sep).startswith(os.path.realpath(PERSISTENT_ROOT) + os.sep)
+    use_hub = args.hub or in_home
+    chat_remote_file = os.path.join(bridge_dir, ".remote_access")
+    via_hub = use_hub and saved_remote_mode(chat_remote_file) is None
+    remote_file = os.path.join(home, "remote.json") if via_hub else chat_remote_file
     remote = None
-    try:
-        with open(remote_file, encoding="utf-8") as fh:
-            saved_mode = json.load(fh).get("mode")
-    except (OSError, ValueError, AttributeError):
-        saved_mode = None
+    saved_mode = saved_remote_mode(remote_file)
     mode = args.remote or saved_mode
     if mode == "off":
         if saved_mode == "tailscale-https":
@@ -625,9 +764,9 @@ def main() -> int:
                 print(f"remote access not enabled: {exc}", file=sys.stderr)
                 return 2
             print(f"remote access paused: {exc}", file=sys.stderr)
-    extra_hosts = [remote["ip"]] if remote else []
-    port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port, extra_hosts)
-    if remote:
+    chat_hosts = [remote["ip"]] if remote and not via_hub else []
+    port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port, chat_hosts)
+    if remote and not via_hub:
         ensure_access_token(bridge_dir)
         remote["port"] = port
         if remote["mode"] == "tailscale-https":
@@ -637,6 +776,33 @@ def main() -> int:
                 remote["mode"] = "tailscale"
         with open(remote_file, "w", encoding="utf-8") as fh:
             json.dump(remote, fh)
+    hub_port = None
+    if use_hub:
+        if remote and via_hub:
+            # Saved before the hub starts: the hub's listen addresses come from it.
+            os.makedirs(home, mode=0o700, exist_ok=True)
+            remote["port"] = args.hub_port
+            with open(remote_file, "w", encoding="utf-8") as fh:
+                json.dump(remote, fh)
+        try:
+            hub_port, _ = ensure_hub(scripts_dir, args.hub_port)
+        except Exception as exc:  # noqa: BLE001  never fail setup because of the hub
+            print(f"hub_error={exc}")
+    if remote and via_hub:
+        if hub_port:
+            from hub import ensure_token
+
+            ensure_token(home)
+            if remote["mode"] == "tailscale-https":
+                problem = tailscale_serve(info, hub_port, on=True)
+                if problem:
+                    print(f"https not enabled: {problem}", file=sys.stderr)
+                    remote["mode"] = "tailscale"
+                    with open(remote_file, "w", encoding="utf-8") as fh:
+                        json.dump(remote, fh)
+        else:
+            print("remote access paused: it goes through the hub, which is not running", file=sys.stderr)
+            remote = None
 
     bundled_command = os.path.join(skill_dir, "commands", "bmad-comms.md")
     agents_command = os.path.expanduser("~/.agents/commands/bmad-comms.md")
@@ -673,13 +839,21 @@ def main() -> int:
     archived = subprocess.run([sys.executable, bridge_py, "archive"], capture_output=True, text=True)
     if archived.stdout.strip():
         print(archived.stdout.strip())
+    if hub_port:
+        from urllib.parse import quote
+
+        from hub import chat_id
+
+        print(f"hub_url=http://127.0.0.1:{hub_port}/")
+        print(f"hub_chat_url=http://127.0.0.1:{hub_port}/c/{quote(chat_id(bridge_dir), safe='')}/")
     if remote:
         host = remote["dns"] or remote["ip"]
+        key = "hub_remote_url" if via_hub else "remote_url"
         # The full link carries the access token: never post it to the chat.
         if remote["mode"] == "tailscale-https":
-            print(f"remote_url=https://{remote['dns']}/")
+            print(f"{key}=https://{remote['dns']}/")
         else:
-            print(f"remote_url=http://{host}:{port}/")
+            print(f"{key}=http://{host}:{remote['port']}/")
         print("remote_link=run: python3 \"" + bridge_py + "\" remote --show (prints the link with its token)")
     return 0
 

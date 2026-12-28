@@ -33,7 +33,7 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import Request, urlopen
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -2257,7 +2257,8 @@ def cmd_recall(args: argparse.Namespace) -> int:
 
 # BC-081: a chat in /tmp is lost when the Mac restarts, so the chat server
 # keeps a copy of its log, roster and handovers under ~/.bmad-comms/archive/.
-PERSISTENT_ROOT = os.path.join(os.path.expanduser("~"), ".bmad-comms")
+PERSISTENT_ROOT = os.path.abspath(os.path.expanduser(
+    os.environ.get("BMAD_COMMS_HOME") or os.path.join("~", ".bmad-comms")))
 ARCHIVE_ROOT = os.path.join(PERSISTENT_ROOT, "archive")
 ARCHIVE_INTERVAL = 60.0
 TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
@@ -2834,23 +2835,23 @@ TOKEN_COOKIE = "bmad_comms_token"
 LOCAL_HOSTNAMES = ("127.0.0.1", "localhost", "::1")
 
 
-def read_access_token() -> str:
+def read_access_token(path: str = ACCESS_TOKEN_FILE) -> str:
     try:
-        with open(ACCESS_TOKEN_FILE, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             return fh.read().strip()
     except OSError:
         return ""
 
 
-def ensure_access_token(rotate: bool = False) -> str:
-    token = "" if rotate else read_access_token()
+def ensure_access_token(rotate: bool = False, path: str = ACCESS_TOKEN_FILE) -> str:
+    token = "" if rotate else read_access_token(path)
     if not token:
         token = secrets.token_urlsafe(16)
-        tmp = f"{ACCESS_TOKEN_FILE}.tmp.{os.getpid()}"
+        tmp = f"{path}.tmp.{os.getpid()}"
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(token + "\n")
         os.chmod(tmp, 0o600)
-        os.replace(tmp, ACCESS_TOKEN_FILE)
+        os.replace(tmp, path)
     return token
 
 
@@ -3222,10 +3223,32 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_remote(args: argparse.Namespace) -> int:
-    """Show the remote access link, copy it, or rotate its token (BC-056)."""
+# BC-083: other devices reach every chat through the hub, with one token.
+HUB_HOME = os.path.join(PERSISTENT_ROOT, "hub")
+
+
+def hub_chat_path(port) -> str:
+    """This chat's path on the hub ("c/<folder>/"): ask the hub, which also
+    knows the id of a second folder with the same name; else the folder name."""
     try:
-        with open(os.path.join(BASE_DIR, ".remote_access"), encoding="utf-8") as fh:
+        with urlopen(f"http://127.0.0.1:{port}/api/chats", timeout=3) as resp:
+            chats = json.loads(resp.read().decode("utf-8")).get("chats") or []
+        for chat in chats:
+            if os.path.realpath(str(chat.get("bridge_dir") or "")) == os.path.realpath(BASE_DIR):
+                return str(chat.get("path") or "")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return f"c/{quote(os.path.basename(BASE_DIR), safe='')}/"
+
+
+def cmd_remote(args: argparse.Namespace) -> int:
+    """Show the remote access link, copy it, or rotate its token (BC-056).
+    A chat with its own remote access (`.remote_access`) uses its own token
+    and port; otherwise the link goes through the hub (BC-083)."""
+    own = os.path.join(BASE_DIR, ".remote_access")
+    via_hub = not os.path.exists(own)
+    try:
+        with open(os.path.join(HUB_HOME, "remote.json") if via_hub else own, encoding="utf-8") as fh:
             remote = json.load(fh)
     except (OSError, json.JSONDecodeError):
         print(
@@ -3234,13 +3257,18 @@ def cmd_remote(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    token = ensure_access_token(rotate=args.rotate)
+    if via_hub:
+        os.makedirs(HUB_HOME, mode=0o700, exist_ok=True)
+        token = ensure_access_token(rotate=args.rotate, path=os.path.join(HUB_HOME, ".access_token"))
+    else:
+        token = ensure_access_token(rotate=args.rotate)
     port = remote.get("port")
+    path = hub_chat_path(port) if via_hub else ""
     # The IP link works even when a phone does not use Tailscale's MagicDNS.
-    ip_link = f"http://{remote.get('ip')}:{port}/?token={token}"
-    name_link = f"http://{remote['dns']}:{port}/?token={token}" if remote.get("dns") else ""
+    ip_link = f"http://{remote.get('ip')}:{port}/{path}?token={token}"
+    name_link = f"http://{remote['dns']}:{port}/{path}?token={token}" if remote.get("dns") else ""
     # BC-064: with https on, the https link comes first (recording needs it).
-    https_link = (f"https://{remote['dns']}/?token={token}"
+    https_link = (f"https://{remote['dns']}/{path}?token={token}"
                   if remote.get("mode") == "tailscale-https" and remote.get("dns") else "")
     if args.copy:
         first = https_link or ip_link
@@ -3254,7 +3282,8 @@ def cmd_remote(args: argparse.Namespace) -> int:
         if name_link:
             print(name_link)
     if args.rotate:
-        print("New token: links and phones that used the old one must open the new link.")
+        print("New token" + (" for the hub (every chat)" if via_hub else "")
+              + ": links and phones that used the old one must open the new link.")
     return 0
 
 

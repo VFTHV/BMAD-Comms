@@ -1,0 +1,71 @@
+/* BC-083: the chat switcher, shown only when the page is served through
+   the hub. A menu next to the title on desktop, a list in the drawer on
+   phone (see responsive.css). */
+.chat-switch { position: relative; }
+.chat-switch-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 3px 8px 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chat-switch-button svg { width: 16px; height: 16px; }
+.chat-switch-button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.chat-switch-button:focus-visible, .chat-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-switch-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 80;
+  width: min(360px, 90vw);
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.chat-list { display: flex; flex-direction: column; gap: 2px; }
+.chat-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border-left: 3px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+}
+.chat-item:hover { background: var(--panel-2); }
+.chat-item[aria-current="page"] { border-left-color: var(--accent); background: var(--panel-2); }
+.chat-item .dot { flex: none; transform: translateY(-1px); }
+.chat-item-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.chat-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
+.chat-item-meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item-meta span:last-child { flex: none; }
+.chat-item.chat-all {
+  align-items: center;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.drawer-chats { margin: 0 0 14px; }
+.drawer-chats h2 { margin: 0 0 8px 4px; }
+@media (min-width: 761px) {
+  .drawer-chats { display: none; }
+}
+@media (max-width: 760px) {
+  .chat-switch { display: none; }
+}
