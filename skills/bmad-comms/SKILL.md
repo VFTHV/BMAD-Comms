@@ -127,7 +127,7 @@ BMAD keeps the project's memory (stories, plans, `.memlog.md`). The team's own m
 - **sys-admin:** maintain the skill and scripts, the chat page, local bridge servers, command links and environment tooling. Read `references/maintaining.md` before changing the skill. Update the skill source and the live bridge copies, and report what changed. No story code unless the user asks.
 - **custom roles:** follow the role implied by your invocation and messages.
 
-Any agent may spawn, kick or clear an agent when the user or the orchestrator asks (see `references/managing-agents.md`). `kick` and `swap` first ask the agent for its handover and stop until it replies; rerun them then. Never ask a stuck agent to leave; kick it with `--now`.
+Any agent may spawn, kick or clear an agent when the user or the orchestrator asks (see `references/managing-agents.md`). `kick` and `swap` first ask the agent for its handover and stop until it replies; rerun them then. Never ask a stuck agent to leave; kick it with `--now`. To free a whole chat's memory, the user, orchestrator or sys-admin runs that chat's `bridge.py stop-chat --from <id>`; it asks for handovers the same way.
 
 ## Rules
 

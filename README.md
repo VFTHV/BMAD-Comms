@@ -53,7 +53,7 @@ Each chat lives in `~/.bmad-comms/bmad-comms-<branch>/`, which survives a restar
 
 ### Every chat in one page
 
-For chats in `~/.bmad-comms` (and any set up with `--hub`), `setup_comms.py` also starts one hub at http://127.0.0.1:8764/ that lists every chat (in `~/.bmad-comms` and `/tmp`), shows which have agents online, and opens each one at `/c/<folder>/`. On a chat page opened through the hub, the **Chats** menu next to the title (the drawer on a phone) switches chats. Each chat's own `server_url` keeps working.
+For chats in `~/.bmad-comms` (and any set up with `--hub`), `setup_comms.py` also starts one hub at http://127.0.0.1:8764/ that lists every chat (in `~/.bmad-comms` and `/tmp`), shows which have agents online, and opens each one at `/c/<folder>/`. On a chat page opened through the hub, the **Chats** menu next to the title (the drawer on a phone) switches chats. Each chat's own `server_url` keeps working. To free memory, **Stop** on a chat's row asks its agents to hand over, kicks them, and stops the servers still running in its folders and the chat server; **Start** reopens it (same as rerunning setup). From a terminal: `bridge.py stop-chat --from <id>`.
 
 ### Phone and other devices (optional)
 

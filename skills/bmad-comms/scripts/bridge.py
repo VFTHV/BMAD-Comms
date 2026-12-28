@@ -25,6 +25,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
@@ -1792,6 +1793,356 @@ def cmd_kick(args: argparse.Namespace) -> int:
     return 0
 
 
+# BC-084: stop a whole chat and free its memory. Run the target chat's own
+# bridge.py, so an agent in chat A stops chat B with
+# `python3 <B>/bridge.py stop-chat --from <its id>`; the hub's Stop button
+# runs it as the owner.
+STOP_CHAT_SENDERS = KICK_SENDERS  # the user, the orchestrator and sys-admin
+# IDE and app helpers (Cursor, VS Code) live under /Applications; Python.app in
+# /Library/Frameworks is plain python3 and must still count.
+APP_MARKERS = ("/Applications/",)
+AGENT_COMMANDS = ("claude", "cursor-agent", "cursor")
+AGENT_MARKERS = ("cursor-agent", "/.claude/", "claude-code", "@anthropic-ai/")
+
+
+def _ps_info(pids) -> dict:
+    """{pid: {ppid, rss_kb, command}} for the running pids."""
+    pids = [str(int(p)) for p in pids if str(p).isdigit()]
+    if not pids:
+        return {}
+    try:
+        out = subprocess.run(["ps", "-o", "pid=,ppid=,rss=,command=", "-p", ",".join(pids)],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    info = {}
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) >= 3 and parts[0].isdigit():
+            info[int(parts[0])] = {"ppid": int(parts[1]) if parts[1].isdigit() else 0,
+                                   "rss_kb": int(parts[2]) if parts[2].isdigit() else 0,
+                                   "command": parts[3] if len(parts) > 3 else ""}
+    return info
+
+
+def _lsof_fields(args: list[str]) -> list[tuple[int, str]]:
+    """(pid, name) pairs from `lsof -F pn` output."""
+    try:
+        out = subprocess.run(["lsof", *args, "-Fpn"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    pairs, pid = [], None
+    for line in out.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            pairs.append((pid, line[1:]))
+    return pairs
+
+
+def _inside(path: str, roots: list[str]) -> bool:
+    real = os.path.realpath(path)
+    return any(real == root or real.startswith(root + os.sep) for root in roots)
+
+
+def chat_folders() -> list[str]:
+    """This chat's bridge folder and its workspace. A workspace that holds
+    other chats (the home folder, /, or a folder around ~/.bmad-comms) is
+    left out, so stopping one chat never reaches another."""
+    roots = [os.path.realpath(BASE_DIR)]
+    workspace = bridge_workspace()
+    if workspace:
+        real = os.path.realpath(workspace)
+        around_chats = any(_inside(p, [real]) for p in (PERSISTENT_ROOT, "/tmp", "/private/tmp"))
+        if real not in ("/", os.path.realpath(os.path.expanduser("~"))) and not around_chats:
+            roots.append(real)
+    return roots
+
+
+def servers_in_chat(skip: set[int]) -> list[dict]:
+    """Processes listening on TCP whose working folder is inside this chat's
+    folders. Other chats' servers, the hub, agent CLIs and apps are never
+    included."""
+    ports: dict[int, list[int]] = {}
+    for pid, name in _lsof_fields(["-nP", "-iTCP", "-sTCP:LISTEN"]):
+        port = name.rsplit(":", 1)[-1]
+        if port.isdigit() and int(port) not in ports.setdefault(pid, []):
+            ports[pid].append(int(port))
+    candidates = [pid for pid in ports if pid not in skip]
+    if not candidates:
+        return []
+    cwds = dict(_lsof_fields(["-a", "-p", ",".join(map(str, candidates)), "-d", "cwd"]))
+    info = _ps_info(candidates)
+    roots = chat_folders()
+    found = []
+    for pid in candidates:
+        cwd, proc = cwds.get(pid), info.get(pid)
+        if not cwd or not proc or not _inside(cwd, roots):
+            continue
+        command = proc["command"]
+        program = os.path.basename(command.split(" ", 1)[0])
+        if ("bridge.py serve" in command or "hub.py serve" in command
+                or any(m in command for m in APP_MARKERS + AGENT_MARKERS)
+                or any(program == a or program.startswith(a + "-") for a in AGENT_COMMANDS)):
+            continue
+        found.append({"pid": pid, "ports": sorted(ports[pid]), "cwd": cwd, "command": command[:200],
+                      "rss_mb": round(proc["rss_kb"] / 1024, 1)})
+    return found
+
+
+def stop_process(pid: int, grace: float = 5.0) -> bool:
+    """SIGTERM, then SIGKILL after `grace` seconds. True once it is gone."""
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            break
+        time.sleep(0.1)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    time.sleep(0.2)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def chat_server_process() -> dict | None:
+    """This chat's own server (from .server_pid), if it is running."""
+    try:
+        with open(os.path.join(BASE_DIR, ".server_pid"), encoding="utf-8") as fh:
+            text = fh.read().strip()
+    except OSError:
+        return None
+    if not text.isdigit():
+        return None
+    proc = _ps_info([text]).get(int(text))
+    if not proc or "bridge.py" not in proc["command"] or "serve" not in proc["command"]:
+        return None
+    if os.path.realpath(BASE_DIR) not in proc["command"] and BASE_DIR not in proc["command"]:
+        cwd = dict(_lsof_fields(["-a", "-p", text, "-d", "cwd"])).get(int(text), "")
+        if os.path.realpath(cwd or "/") != os.path.realpath(BASE_DIR):
+            return None
+    return {"pid": int(text), "rss_mb": round(proc["rss_kb"] / 1024, 1)}
+
+
+def agent_memory(participants) -> dict:
+    """Claude agents' process memory in MB, from Claude's session files
+    (Cursor agents are not counted)."""
+    sessions = _read_json(AGENT_SESSIONS_FILE)
+    folder = os.path.join(claude_home(), "sessions")
+    pid_of = {}
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        names = []
+    for name in names:
+        if name.endswith(".json") and name[:-5].isdigit():
+            sid = _read_json(os.path.join(folder, name)).get("sessionId")
+            if isinstance(sid, str):
+                pid_of[sid] = int(name[:-5])
+    pids = {p: pid_of.get((sessions.get(p) or {}).get("id")) for p in participants
+            if (sessions.get(p) or {}).get("cli") == "claude"}
+    info = _ps_info([pid for pid in pids.values() if pid])
+    return {p: round(info[pid]["rss_kb"] / 1024, 1) for p, pid in pids.items() if pid in info}
+
+
+def agent_is_live(entry: dict) -> bool:
+    """The chat page's card rules: a working note, active in the last 5
+    minutes, or listening in the last 45 seconds. Others are not waited for."""
+    status = entry.get("status")
+    if status in GONE_STATUSES:
+        return False
+    if isinstance(entry.get("working"), dict):
+        return True
+    try:
+        seen = datetime.fromisoformat(str(entry.get("last_seen") or "").replace("Z", "+00:00"))
+        age = (datetime.now(timezone.utc) - seen).total_seconds()
+    except ValueError:
+        return False
+    return (status == "active" and age < 300) or (status == "listening" and age < 45)
+
+
+def drop_card(participant: str) -> None:
+    """Remove a card that sending created for someone not in this chat."""
+    with BridgeLock():
+        state = read_state()
+        entry = state.get("agents", {}).get(participant)
+        if isinstance(entry, dict) and not entry.get("workspace"):
+            state["agents"].pop(participant, None)
+            atomic_write_json(STATE_FILE, state)
+
+
+def ask_to_stop(sender: str, target: str, via: str | None) -> dict:
+    path = os.path.join(BASE_DIR, "artifacts", target, "HANDOVER.md")
+    return record_message(
+        sender, target, HANDOVER_REQUEST,
+        f"{sender} is stopping this chat to free memory. First: stop every server you started "
+        f"(dev servers, previews), write your handover to {path} (what you did, what is left, "
+        "where things are), save lasting facts with `bridge.py remember` (standing rules with "
+        f"--core), then reply to {sender} with --status handover. After that you are kicked.",
+        details={"handover": os.path.relpath(path, BASE_DIR), "stop_chat": True},
+        via=via,
+    )
+
+
+def stop_sentence(kicked: int, servers: int, chat_server: bool, freed_mb: float) -> str:
+    """'kicked 2 agents, stopped the chat server and 1 other server, about 61 MB freed.'"""
+    parts = [f"kicked {kicked} agent{'' if kicked == 1 else 's'}" if kicked else "no agents to kick"]
+    others = f"{servers} other server{'' if servers == 1 else 's'}" if servers else ""
+    if chat_server:
+        parts.append("stopped the chat server" + (f" and {others}" if others else ""))
+    elif others:
+        parts.append(f"stopped {others}")
+    if freed_mb >= 1:
+        parts.append(f"about {round(freed_mb)} MB freed")
+    return ", ".join(parts) + "."
+
+
+def cmd_stop_chat(args: argparse.Namespace) -> int:
+    """Stop this chat and free its memory (BC-084): ask every agent still
+    here for its handover, kick them all (their tabs close), stop servers
+    still listening in this chat's folders, mark the chat stopped, and stop
+    its chat server. History, artifacts, handovers and team memory stay;
+    rerunning setup_comms.py for this folder reopens it."""
+    sender = args.sender
+    via = args.via if sender == "user" else None
+    try:
+        validate_role(sender, allow_user=True)
+        if sender not in STOP_CHAT_SENDERS:
+            raise ValueError("only the user, the orchestrator or sys-admin can stop a chat")
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    state = read_state()
+    if state.get("stopped_at"):
+        print(json.dumps({"already_stopped": state["stopped_at"], "by": state.get("stopped_by")}, indent=2))
+        return 0
+    # An orchestrator from another chat gets a card here only while it works.
+    sender_entry = state.get("agents", {}).get(sender)
+    sender_was_here = isinstance(sender_entry, dict) and bool(sender_entry.get("workspace"))
+    agents = {pid: a for pid, a in state.get("agents", {}).items()
+              if pid not in ("user", sender) and isinstance(a, dict) and a.get("status") != "kicked"}
+    here = [pid for pid, a in agents.items() if agent_is_live(a)]
+    # (1) handovers
+    if not args.now:
+        missing = []
+        for target in here:
+            ready, asked = handover_state(target, read_state().get("agents", {}))
+            if ready:
+                continue
+            if not asked:
+                ask_to_stop(sender, target, via)
+            missing.append(target)
+        deadline = time.monotonic() + max(0, args.wait)
+        while missing and time.monotonic() < deadline:
+            time.sleep(2)
+            live = read_state().get("agents", {})
+            missing = [t for t in missing if not handover_state(t, live)[0]]
+        if missing and args.wait <= 0:
+            if not sender_was_here:
+                drop_card(sender)
+            print(json.dumps({"waiting_for_handovers": missing,
+                              "next": "rerun after they reply with status handover, or add --now "
+                                      "(or --wait <seconds>)"}, indent=2))
+            return 0
+    # (2) kick everyone who is not already kicked
+    memory = agent_memory(list(agents))
+    kicked, handovers = [], {}
+    for target in agents:
+        handover = write_auto_handover(target, sender, "chat stopped")
+        existing = os.path.join("artifacts", target, "HANDOVER.md")
+        try:
+            record_message(sender, target, "kick", f"Kicked by {sender}: the chat is stopping. Stop listening.",
+                           details={"kick": True, "stop_chat": True, "handover": handover or (
+                               existing if os.path.exists(os.path.join(BASE_DIR, existing)) else None)},
+                           via=via)
+        except ValueError as exc:
+            print(f"could not kick {target}: {exc}", file=sys.stderr)
+            continue
+        kicked.append(target)
+        handovers[target] = "written by the bridge" if handover else "its own"
+    # (3) servers left running in the chat's folders
+    own = chat_server_process()
+    skip = {os.getpid(), os.getppid()} | ({own["pid"]} if own else set())
+    servers = servers_in_chat(skip)
+    stopped, kept = [], []
+    for proc in servers:
+        if args.keep_servers:
+            kept.append(proc)
+        elif stop_process(proc["pid"]):
+            stopped.append(proc)
+        else:
+            kept.append({**proc, "error": "could not stop it"})
+    # (4) mark the chat stopped
+    ts = now_iso()
+    with BridgeLock():
+        current = read_state()
+        current["stopped_at"] = ts
+        current["stopped_by"] = sender
+        entry = current.get("agents", {}).get(sender)
+        if not sender_was_here and isinstance(entry, dict) and not entry.get("workspace"):
+            current["agents"].pop(sender, None)
+        atomic_write_json(STATE_FILE, current)
+    freed = sum(p["rss_mb"] for p in stopped) + sum(memory.values()) + (own["rss_mb"] if own else 0)
+    summary = {
+        "stopped_at": ts,
+        "stopped_by": sender,
+        "kicked": kicked,
+        "handovers": handovers,
+        "agent_memory_mb": memory,
+        "servers_stopped": stopped,
+        "servers_left_running": kept,
+        "chat_server": own,
+        "freed_mb": round(freed, 1),
+        "reopen": f"python3 <skill>/scripts/setup_comms.py --bridge-dir {BASE_DIR} --workspace {bridge_workspace() or '<workspace>'} --session {state.get('session') or '<session>'}",
+    }
+    summary["text"] = stop_sentence(len(kicked), len(stopped), bool(own), freed)
+    note = f"Chat stopped by {sender}: {summary['text']} Rerun setup_comms.py for this folder to reopen it."
+    record_message("system", "all", "note", note,
+                   details={"stopped": True, "stopped_by": sender,
+                            "servers_stopped": [{k: p[k] for k in ("pid", "ports", "rss_mb")} for p in stopped],
+                            "freed_mb": summary["freed_mb"]}, system=True)
+    if sender_was_here:
+        summary["you"] = f"you are still in this chat: run bridge.py leave --as {sender}"
+    # (5) the chat server itself, last
+    if own:
+        summary["chat_server"]["stopped"] = stop_process(own["pid"])
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+def cmd_reopen(_args: argparse.Namespace) -> int:
+    """Clear the stopped mark (BC-084). setup_comms.py runs this when it
+    reopens a stopped chat."""
+    with BridgeLock():
+        state = read_state()
+        if not state.get("stopped_at"):
+            print("not stopped")
+            return 0
+        was = {key: state.pop(key) for key in ("stopped_at", "stopped_by") if key in state}
+        atomic_write_json(STATE_FILE, state)
+    record_message("system", "all", "note", "Chat reopened.", details={"reopened": True, **was}, system=True)
+    print(json.dumps({"reopened": True, **was}))
+    return 0
+
+
 # BC-069: each agent's model and context usage, read by the chat server so
 # agents do no extra work. Only token counts and model names are kept.
 AGENT_SESSIONS_FILE = os.path.join(BASE_DIR, ".agent_sessions.json")
@@ -3444,6 +3795,19 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Kick at once; if it left no handover, write one from the chat log")
     p_kick.add_argument("--no-handover", action="store_true", help="Kick at once and write no handover")
     p_kick.set_defaults(func=cmd_kick)
+
+    p_stop = sub.add_parser("stop-chat", help="Stop this chat and free its memory: handovers, kick everyone, stop its servers (BC-084)")
+    p_stop.add_argument("--from", dest="sender", required=True, help="You: the user (with --owner), orchestrator or sys-admin")
+    p_stop.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
+    p_stop.add_argument("--now", action="store_true", help="Do not wait for handovers; write them from the chat log")
+    p_stop.add_argument("--wait", type=int, default=0, metavar="SECONDS",
+                        help="Wait up to this long for handovers, then go on with log-built ones (default: ask and return)")
+    p_stop.add_argument("--keep-servers", action="store_true", help="List the servers left running in the chat's folders, but do not stop them")
+    p_stop.add_argument("--via", choices=("terminal", "page"), default="terminal", help=argparse.SUPPRESS)
+    p_stop.set_defaults(func=cmd_stop_chat)
+
+    p_reopen = sub.add_parser("reopen", help="Clear the stopped mark (setup_comms.py runs this)")
+    p_reopen.set_defaults(func=cmd_reopen)
 
     p_remember = sub.add_parser("remember", help="Save a note to the team memory in the workspace")
     p_remember.add_argument("text", help="One line to keep")

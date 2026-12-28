@@ -766,6 +766,14 @@ def main() -> int:
             print(f"remote access paused: {exc}", file=sys.stderr)
     chat_hosts = [remote["ip"]] if remote and not via_hub else []
     port, reused = ensure_server(bridge_dir, bridge_py, args.port or chosen_port, chat_hosts)
+    # BC-084: setup reopens a chat that `bridge.py stop-chat` stopped.
+    try:
+        with open(state_file, encoding="utf-8") as fh:
+            was_stopped = bool(json.load(fh).get("stopped_at"))
+    except (OSError, ValueError, AttributeError):
+        was_stopped = False
+    if was_stopped:
+        subprocess.run([sys.executable, bridge_py, "reopen"], capture_output=True, text=True)
     if remote and not via_hub:
         ensure_access_token(bridge_dir)
         remote["port"] = port
@@ -834,6 +842,8 @@ def main() -> int:
     print(f"server_url=http://127.0.0.1:{port}")
     print(f"server_port={port}")
     print(f"server_reused={'1' if reused else '0'}")
+    if was_stopped:
+        print("reopened=1")
     print(f"open_tickets={open_tickets()}")
     print_startup_load(workspace, skill_dir)
     archived = subprocess.run([sys.executable, bridge_py, "archive"], capture_output=True, text=True)
