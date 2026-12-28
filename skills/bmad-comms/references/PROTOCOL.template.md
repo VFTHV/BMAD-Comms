@@ -93,16 +93,18 @@ python3 "{{BRIDGE_DIR}}/bridge.py" wait \
 - Urgent statuses (`interrupt`, `pause`, `redirect`, `kick`, `disconnect`) jump ahead of queued normal messages for the addressed agent; inspect `log --tail` afterwards to catch up on anything skipped.
 - If the role was kicked, `wait` exits with code **3** and prints the kick record; do not re-arm — run `bridge.py leave --as <role>` (only `join` puts you back online).
 - Optional filters: `--statuses instruction,question,...`, `--from user,orchestrator`, and `--compact` for a single-line JSON record (useful with `Monitor`).
-- If `wait` times out, read `bridge.py read` and `bridge.py log --tail 20`; do not assume an instruction or fix arrived.
+- If `wait` times out, read `bridge.py read` and `bridge.py log`; do not assume an instruction or fix arrived.
 - When a wait returns, read the message, act, reply if needed, then **re-arm** `wait --since <latest seq you processed>`.
 - If `attachments` is present, each entry has an absolute `path` under `<BRIDGE_DIR>/attachments/` — open it locally on the same machine.
 
 On entry or resume, orient with a short tail instead of dumping the whole history:
 
 ```bash
-python3 "{{BRIDGE_DIR}}/bridge.py" log --tail 20
-python3 "{{BRIDGE_DIR}}/bridge.py" read
+python3 "{{BRIDGE_DIR}}/bridge.py" log     # last 10 messages, one line each
+python3 "{{BRIDGE_DIR}}/bridge.py" read    # participants and the latest message
 ```
+
+Short output is the default so agents keep their context small. `log` prints `#seq from -> to [status] (re #N, details) text`, with text cut at 300 characters. `log --seq N` prints one full message, `log --tail N` more lines, and `log --json` / `read --json` the full records. `send`, `join` and `leave` print `seq=N from -> to [status]`; add `--json` for the full record. `wait` always prints the full record.
 
 ## Sending messages
 
@@ -226,7 +228,7 @@ Use a new participant id per task (`fixer-7.3`) so the sidebar shows which Ameli
 - **Monitor watcher:** run `while true; do python3 "{{BRIDGE_DIR}}/bridge.py" wait --as <role> --compact --timeout 86400; done` under Claude Code's `Monitor` tool so each delivered message is an event notification; omitting `--since` advances via `.last_seq_<role>`.
 - **PostToolUse hook (optional):** a hook that runs `bridge.py wait --as <role> --compact --timeout 0` after tool calls can inject unread messages between tool calls; enable only with user approval.
 - **Role handover:** outgoing agent sends `session_done` with summary/`details` (state, files, next steps); replacement joins or gets an `instruction`; `redirect` can assign another role.
-- **User hard-interrupt fallback:** press Esc or send a new prompt in the busy agent's session (or cross-session `SendMessage`); the agent then runs `bridge.py read` and `log --tail 20` to catch up and re-arm.
+- **User hard-interrupt fallback:** press Esc or send a new prompt in the busy agent's session (or cross-session `SendMessage`); the agent then runs `bridge.py read` and `log` to catch up and re-arm.
 
 ## User chat UI
 
@@ -284,8 +286,10 @@ python3 "{{BRIDGE_DIR}}/bridge.py" wait --as ROLE --since SEQ --timeout 86400
 python3 "{{BRIDGE_DIR}}/bridge.py" wait --as ROLE --compact --timeout 86400
 python3 "{{BRIDGE_DIR}}/bridge.py" send --from ROLE --to all --status update --message "…"
 python3 "{{BRIDGE_DIR}}/bridge.py" send --from ROLE --to fixer,tester --status update --message "…"
-python3 "{{BRIDGE_DIR}}/bridge.py" read
-python3 "{{BRIDGE_DIR}}/bridge.py" log --tail 20
+python3 "{{BRIDGE_DIR}}/bridge.py" read                 # short; --json for state.json
+python3 "{{BRIDGE_DIR}}/bridge.py" log                  # last 10, one line each
+python3 "{{BRIDGE_DIR}}/bridge.py" log --seq SEQ        # one full message
+python3 "{{BRIDGE_DIR}}/bridge.py" log --tail 50 --json # full records
 python3 "{{BRIDGE_DIR}}/bridge.py" agents
 python3 "{{BRIDGE_DIR}}/bridge.py" heartbeat --as ROLE
 python3 "{{BRIDGE_DIR}}/bridge.py" leave --as ROLE

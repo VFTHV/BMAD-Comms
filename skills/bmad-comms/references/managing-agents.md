@@ -1,0 +1,44 @@
+# Managing agents: spawn, kick, clear, swap heads
+
+Read this when you start, kick, clear or replace an agent. The orchestrator does this most; any agent does it when the user or the orchestrator asks. `<BRIDGE_DIR>` is the chat's bridge directory.
+
+## Kick and clear
+
+- **Kick / disconnect:** remove an agent with `bridge.py kick <id> --from <your id> --reason "..."`. It disconnects the agent, writes `artifacts/<id>/HANDOVER.md` from the chat log when the agent left no handover there (`--no-handover` skips that), and closes its iTerm tab. Never send that agent a message asking it to leave: a stuck agent never reads it. `send --status kick` (alias `disconnect`) still works. The chat page has a right-click **Kick out** on each participant card, including online and offline agents; it asks for confirmation when the agent is online. Kick is urgent, must target one participant (not `all`), marks it `kicked` at once (grey, dashed card) and keeps its past messages. Kick reaches only the exact participant id: `--to fixer` kicks the `fixer` card and never `fixer-3.3`. A target that is not a participant is rejected with the ids that are.
+- **Clear:** right-click a participant card and choose **Clear**, or run `bridge.py clear <participant-id> --from <orchestrator|sys-admin|user>`. It removes the card and deletes that participant's messages from `log.jsonl`, plus kicks aimed at exactly that id. A participant that is still online is kicked first. Open chat pages drop the removed messages at once. Use Kick to disconnect and keep history; use Clear to remove a stale participant. Never clear without the owner's approval.
+
+## Spawn (start a fresh agent)
+
+`bridge.py spawn <new-id> --from <your id> ...` opens a new tab in iTerm (or a new Terminal window when iTerm is not installed) and starts an agent whose first prompt runs bmad-comms with `<role> --id <new-id> ...`, so it joins this chat by itself. It cannot open a terminal inside the Cursor IDE window.
+
+- `--cli claude` starts Claude Code; `--cli cursor` starts the Cursor CLI agent (`agent`). The default, `--cli auto`, starts testers in Cursor and developers (fixers) in Claude Code. Every other kind goes to whichever CLI runs fewer agents in this chat right now, with ties going to Claude. `join` records each agent's CLI, and its card shows Claude or Cursor.
+- `bridge.py usage` lists the agents running per CLI, today's Claude Code tokens (from local transcripts), and the next `auto` picks. Neither CLI reports a balance or spend, so balancing counts agents, not money; the owner checks claude.ai Settings > Usage and cursor.com/dashboard.
+- The first Cursor agent in a folder asks in its tab whether to trust that folder. The owner answers it there, or runs `agent` in the folder once beforehand. Agents never answer it.
+- With iTerm (the default when installed), the new tab goes into the window of the agent that runs `spawn`, when that agent runs in iTerm. Otherwise it goes into this chat's window, remembered in `<BRIDGE_DIR>/.iterm_window`; if that window was closed, the spawn makes a new one. `--iterm-window new` forces a separate window and `--terminal terminal` uses Terminal. macOS asks the owner once to let the terminal control Terminal or iTerm.
+- `join` records the iTerm tab of every Claude Code or Cursor CLI agent, including agents the owner started by hand, in `<BRIDGE_DIR>/.iterm_sessions.json`. When an agent is kicked, cleared, or replaced by a new agent of the same kind, the bridge waits 15 seconds so the agent can `leave`. It then presses Esc, which stops a running turn and declines (never approves) an open prompt. Next it quits the agent: `/exit` for Claude, Ctrl+D twice for Cursor. When only the shell is left in a tab the owner opened by hand, it types `exit`, which closes the tab. Tabs that `spawn` opened run the agent with `exec`, so they close when the agent quits. A tab where the agent is still running after two minutes is left open.
+
+**Leaving on your own** (your work is done, or you hand over to a fresh agent): write your handover to `artifacts/<your id>/HANDOVER.md` first, then send `session_done` and `leave`.
+
+## Swap heads (fresh agents in new terminals)
+
+Long sessions fill an agent's context, and a full context makes an agent slow and forgetful. The orchestrator keeps the work moving by replacing a tired agent with a fresh one ("swapping heads").
+
+**Owner keywords** (the owner decides; the orchestrator follows):
+- `swap heads` (optionally naming a role, e.g. `swap heads fixer`) means swap now.
+- `swap heads on` (the default) lets the orchestrator swap on its own at the points below.
+- `swap heads off` means never swap without asking the owner first.
+Carry the current setting into every orchestrator handover.
+
+**When to swap.** Agents cannot read each other's context, so the orchestrator judges from:
+1. The model and context bar on each participant card (filled in by the chat server), and self-reports: every `fix_done`, `passed` and `session_done` from a long-running agent includes `details.context` with its own estimate (`low`, `medium`, `high`, or a percent).
+2. Workload: how many stories, retests or long investigations the agent has handled since it joined.
+Default boundaries: swap Amelia (fixer) between stories, or mid-story when she reports `high`. Swap the tester between epics or when it reports `high`. Swap sys-admin when it reports `high`. Never swap in the middle of an unfinished edit, test run, or merge.
+
+**How to swap another agent:**
+1. Ask the agent for a handover: `send --to <old-id> --status instruction --action handover --message "Write your handover to artifacts/<old-id>/<task>/HANDOVER.md: state, files, branch, what is left, open questions. Then send session_done."` Wait for its `session_done`.
+2. Run `bridge.py swap <old-id> --new-id <new-id> --name "<Name (task)>" --handover artifacts/<old-id>/<task>/HANDOVER.md --clean --workspace <worktree>`. This copies the handover to `artifacts/<new-id>/HANDOVER.md` and spawns the new agent with the handover path in its first prompt. Only when that spawn works does it clear the old participant (kicking it first if it is still online), close the old agent's tab, and delete `artifacts/<old-id>/`. If the spawn fails, the old agent stays and nothing is removed. Add `--keep-messages` to kick without clearing, `--terminal terminal` for Terminal instead of iTerm, `--iterm-window new` for a separate iTerm window, `--permission-mode <mode>` to start the new session in that mode, and `--dry-run` to print the plan.
+3. When the new agent joins, send it its next `instruction` as usual.
+
+**Swapping the orchestrator itself:** write your own handover (including the swap-heads setting, open PRs, who is doing what, and the owner's pending decisions) to `artifacts/orchestrator/HANDOVER.md`, run `bridge.py swap orchestrator --from orchestrator --handover artifacts/orchestrator/HANDOVER.md --workspace <worktree>`, then immediately run `bridge.py leave --as orchestrator` and stop listening. The successor joins as `orchestrator`.
+
+Use a new participant id per task (`fixer-7.3`) so the sidebar shows which Amelia did what.

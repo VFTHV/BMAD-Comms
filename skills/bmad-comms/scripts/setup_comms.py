@@ -349,6 +349,26 @@ def discover_bridge(
     }
 
 
+OPEN_TICKET_RE = re.compile(r"^- \[ \] \*\*(BC-\d+)\*\*\s*[—-]\s*(.+?)\s*$")
+
+
+def open_tickets(skill_dir: str) -> str:
+    """Open SUGGESTIONS.md tickets as `BC-NNN title; ...` (BC-071), so joining
+    agents see what is open without reading the file."""
+    try:
+        with open(os.path.join(skill_dir, "SUGGESTIONS.md"), encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return "none"
+    _, _, section = text.partition("\n## Open tickets")
+    found = []
+    for line in section.splitlines():
+        match = OPEN_TICKET_RE.match(line)
+        if match:
+            found.append(f"{match.group(1)} {match.group(2)}")
+    return "; ".join(found) or "none"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Set up or reuse a bmad-comms bridge")
     parser.add_argument(
@@ -534,7 +554,7 @@ def main() -> int:
             from sync_commands import print_report, sync_commands
 
             sync_result = sync_commands()
-            print_report(sync_result)
+            print_report(sync_result, show_identical=False)
         except Exception as exc:  # never fail bridge setup because of command sync
             print(f"command sync skipped: {exc}", file=sys.stderr)
 
@@ -550,6 +570,7 @@ def main() -> int:
     print(f"server_url=http://127.0.0.1:{port}")
     print(f"server_port={port}")
     print(f"server_reused={'1' if reused else '0'}")
+    print(f"open_tickets={open_tickets(skill_dir)}")
     if remote:
         host = remote["dns"] or remote["ip"]
         # The full link carries the access token: never post it to the chat.

@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-28 — BC-071, BC-072, BC-073, BC-074
+
+- **Date:** 2026-12-28
+- **Tickets:** BC-071, BC-072, BC-073, BC-074
+- **Files:** `skills/bmad-comms/SKILL.md`, `skills/bmad-comms/SUGGESTIONS.md`, `skills/bmad-comms/commands/bmad-comms.md`, `skills/bmad-comms/references/managing-agents.md` (new), `references/maintaining.md` (new), `references/remote-access.md` (new), `references/PROTOCOL.template.md`, `references/TESTER_PROMPT.template.md`, `skills/bmad-comms/scripts/bridge.py`, `scripts/setup_comms.py`, `scripts/sync_commands.py`, `README.md`, `skills/bmad-comms/CHANGELOG.md`
+- **Title:** Smaller context for agents that join
+- **Body:** A new SysAdmin was at 42% of its context right after joining. `SUGGESTIONS.md` now holds only open tickets (built tickets are deleted, not moved to a Done list; it keeps a Next ID line), and `setup_comms.py` prints `open_tickets=` so joining agents never read it. `SKILL.md` went from 43 KB to a short core; spawn, kick, clear and swap heads moved to `references/managing-agents.md`, skill upkeep, suggestions, install and chat page details to `references/maintaining.md`, and Tailscale to `references/remote-access.md`, each read only when needed. The Claude command is now a short pointer to `SKILL.md`. The tester prompt no longer asks to read all of `PROTOCOL.md`. `bridge.py log` prints one line per message and defaults to the last 10, `read` prints participants and the latest message, and `send`, `join` and `leave` print `seq=N from -> to [status]`; `--json` gives the full records and `log --seq N` one full message. `wait` is unchanged. Setup no longer prints a warning for each command copy that is identical to its source; `sync_commands.py --check` still lists them. An explicit `--bridge-dir` that discovery confirms belongs to the workspace is used as given.
+
 ## 2026-12-27 — BC-069
 
 - **Date:** 2026-12-27

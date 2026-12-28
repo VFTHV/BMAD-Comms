@@ -6,11 +6,11 @@ Shared, multi-agent conversation bridge for BMAD work: a branch-scoped file brid
 
 The installable skill is `skills/bmad-comms/`:
 
-- `SKILL.md` — skill instructions for `/bmad-comms`
-- `SUGGESTIONS.md` — self-healing backlog of known flaws and improvements
+- `SKILL.md` — short core instructions every agent loads to join and talk
+- `SUGGESTIONS.md` — open tickets only; built tickets are deleted (see `CHANGELOG.md` and git history)
 - `CHANGELOG.md` — technical history of skill and chat changes
-- `commands/bmad-comms.md` — global slash-command definition
-- `references/` — rendered `PROTOCOL.md` and `TESTER_PROMPT.md` templates
+- `commands/bmad-comms.md` — global slash-command definition (a short pointer to `SKILL.md`)
+- `references/` — read only when needed: `managing-agents.md`, `maintaining.md`, `remote-access.md`, and the `PROTOCOL.md` and `TESTER_PROMPT.md` templates
 - `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, and `comms/` (chat UI source: `index.html`, `partials/`, `css/`, `js/`; built into one `comms.html` in each bridge dir)
 
 ## Source of truth
@@ -30,7 +30,7 @@ Log suggestions on `main`. Build suggestion work on a branch.
 **Build a suggestion**
 1. Update local `main`.
 2. Branch from `main` as `YYMMDD-short-name`.
-3. Implement the ticket in `skills/bmad-comms/`, update `CHANGELOG.md`, and move the ticket to Done.
+3. Implement the ticket in `skills/bmad-comms/`, add a `CHANGELOG.md` entry, and delete the ticket from `SUGGESTIONS.md`.
 4. Commit and push the branch.
 5. Merge the branch into `main` and push `main`.
 6. Refresh the install with `npx skills update bmad-comms -g`.
@@ -50,6 +50,6 @@ npx skills add . -g --skill bmad-comms -a cursor -a claude-code
 
 ### Phone and other devices (optional)
 
-The chat page listens only on this Mac. To use it from your phone, install [Tailscale](https://tailscale.com) on the Mac and the phone, then rerun `setup_comms.py` with `--remote tailscale` (http, token-protected) or `--remote tailscale-https` (https, needed for voice recording on the phone; first turn on HTTPS Certificates in the Tailscale admin console and Use Tailscale DNS on the phone). `bridge.py remote --copy` puts the access link on your clipboard. Never use a public tunnel: the page has no login of its own. Details: `skills/bmad-comms/SKILL.md`, section "Open the chat on your phone".
+The chat page listens only on this Mac. To use it from your phone, install [Tailscale](https://tailscale.com) on the Mac and the phone, then rerun `setup_comms.py` with `--remote tailscale` (http, token-protected) or `--remote tailscale-https` (https, needed for voice recording on the phone; first turn on HTTPS Certificates in the Tailscale admin console and Use Tailscale DNS on the phone). `bridge.py remote --copy` puts the access link on your clipboard. Never use a public tunnel: the page has no login of its own. Details: `skills/bmad-comms/references/remote-access.md`.
 
 `setup_comms.py` copies the slash command into `~/.agents/commands/bmad-comms.md` when missing and symlinks `~/.claude/commands/bmad-comms.md` to that file.

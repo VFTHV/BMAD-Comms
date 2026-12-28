@@ -800,7 +800,9 @@ def cmd_join(args: argparse.Namespace) -> int:
         atomic_write_json(STATE_FILE, state)
         log_append(record)
         write_last_seq(role, seq)
-        print(json.dumps(record, indent=2))
+        print_record(record, args.json)
+        if replaced and not args.json:
+            print(f"replaced={','.join(replaced)}")
     # BC-060: remember the iTerm tab this agent runs in, so a kick can close
     # it even when the owner started the agent by hand.
     session_id, cli = current_iterm_session(), current_agent_cli()
@@ -849,7 +851,7 @@ def cmd_leave(args: argparse.Namespace) -> int:
         atomic_write_json(STATE_FILE, state)
         log_append(record)
         write_last_seq(role, seq)
-        print(json.dumps(record, indent=2))
+        print_record(record, args.json)
     return 0
 
 
@@ -874,12 +876,54 @@ def cmd_send(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    print(json.dumps(record, indent=2))
+    print_record(record, args.json)
     return 0
 
 
-def cmd_read(_args: argparse.Namespace) -> int:
-    print(json.dumps(read_state(), indent=2))
+BRIEF_MESSAGE_CHARS = 300
+JSON_FLAG_HELP = "Print the full record instead of one short line"
+
+
+def brief_line(entry: dict, limit: int = BRIEF_MESSAGE_CHARS) -> str:
+    """One line per message (BC-073): number, sender, recipient, status, text."""
+    to = entry.get("to")
+    to = ",".join(to) if isinstance(to, list) else (to or "")
+    text = " ".join(str(entry.get("message") or "").split())
+    if len(text) > limit:
+        text = text[:limit].rstrip() + f"… (full: log --seq {entry.get('seq')})"
+    extras = []
+    if entry.get("reply_to"):
+        extras.append(f"re #{entry['reply_to']}")
+    if entry.get("attachments"):
+        extras.append(f"{len(entry['attachments'])} attachment(s)")
+    if entry.get("details"):
+        extras.append("details")
+    extra = f" ({', '.join(extras)})" if extras else ""
+    return f"#{entry.get('seq')} {entry.get('from')} -> {to} [{entry.get('status')}]{extra} {text}"
+
+
+def print_record(record: dict, as_json: bool) -> None:
+    """What send/join/leave print: the new seq, without echoing the text back."""
+    if as_json:
+        print(json.dumps(record, indent=2))
+        return
+    to = record.get("to")
+    to = ",".join(to) if isinstance(to, list) else to
+    print(f"seq={record.get('seq')} {record.get('from')} -> {to} [{record.get('status')}]")
+
+
+def cmd_read(args: argparse.Namespace) -> int:
+    state = read_state()
+    if args.json:
+        print(json.dumps(state, indent=2))
+        return 0
+    print(f"session={state.get('session')} seq={state.get('seq')} updated={state.get('updated_at')}")
+    for pid, agent in (state.get("agents") or {}).items():
+        if not isinstance(agent, dict):
+            continue
+        cli = f" {agent['cli']}" if agent.get("cli") else ""
+        print(f"  {pid} \"{agent.get('name')}\" {agent.get('status')}{cli}")
+    print(f"latest: {brief_line(state)}")
     return 0
 
 
@@ -1944,12 +1988,19 @@ def cmd_usage(args: argparse.Namespace) -> int:
 
 def cmd_log(args: argparse.Namespace) -> int:
     entries = read_log()
+    if args.seq is not None:
+        match = [e for e in entries if int(e.get("seq", 0) or 0) == args.seq]
+        if not match:
+            print(f"no message #{args.seq}", file=sys.stderr)
+            return 1
+        print(json.dumps(match[-1], indent=2, ensure_ascii=False))
+        return 0
     if args.since is not None:
         entries = [e for e in entries if int(e.get("seq", 0) or 0) > args.since]
     if args.tail and args.tail > 0:
         entries = entries[-args.tail :]
     for entry in entries:
-        print(json.dumps(entry, ensure_ascii=False))
+        print(json.dumps(entry, ensure_ascii=False) if args.json else brief_line(entry))
     return 0
 
 
@@ -2773,11 +2824,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_join.add_argument("--name", default=None)
     p_join.add_argument("--workspace", default=None)
     p_join.add_argument("--status", default="listening")
+    p_join.add_argument("--json", action="store_true", help=JSON_FLAG_HELP)
     p_join.set_defaults(func=cmd_join)
 
     p_leave = sub.add_parser("leave", help="Mark an agent offline and announce it")
     p_leave.add_argument("--as", dest="role", required=True)
     p_leave.add_argument("--message", default=None)
+    p_leave.add_argument("--json", action="store_true", help=JSON_FLAG_HELP)
     p_leave.set_defaults(func=cmd_leave)
 
     p_send = sub.add_parser("send", help="Atomically write the next message")
@@ -2796,9 +2849,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_send.add_argument("--message", required=True)
     p_send.add_argument("--details", default=None, help="JSON object string")
     p_send.add_argument("--session", default=None)
+    p_send.add_argument("--json", action="store_true", help=JSON_FLAG_HELP)
     p_send.set_defaults(func=cmd_send)
 
-    p_read = sub.add_parser("read", help="Print current state.json")
+    p_read = sub.add_parser("read", help="Print participants and the latest message (--json: all of state.json)")
+    p_read.add_argument("--json", action="store_true", help="Print the whole state.json")
     p_read.set_defaults(func=cmd_read)
 
     p_agents = sub.add_parser("agents", help="Print the agent roster")
@@ -2887,9 +2942,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_close.add_argument("--targets", required=True)
     p_close.set_defaults(func=cmd_close_tabs)
 
-    p_log = sub.add_parser("log", help="Print log entries as JSONL")
-    p_log.add_argument("--tail", type=int, default=20)
+    p_log = sub.add_parser("log", help="Print messages, one short line each (--json: full JSONL)")
+    p_log.add_argument("--tail", type=int, default=10)
     p_log.add_argument("--since", type=int, default=None)
+    p_log.add_argument("--seq", type=int, default=None, help="Print one full message")
+    p_log.add_argument("--json", action="store_true", help="Print full records as JSONL")
     p_log.set_defaults(func=cmd_log)
 
     p_hb = sub.add_parser("heartbeat", help="Update an agent's last_seen")
