@@ -13,6 +13,8 @@ The installable skill is `skills/bmad-comms/`:
 - `references/` — read only when needed: `managing-agents.md`, `maintaining.md`, `remote-access.md`, and the `PROTOCOL.md` and `TESTER_PROMPT.md` templates
 - `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, and `comms/` (chat UI source: `index.html`, `partials/`, `css/`, `js/`; built into one `comms.html` in each bridge dir)
 
+The landing page (https://bmad-comms.netlify.app) lives in `site/`, a small React + Vite app with its own `package.json`. The skills installer copies only `skills/bmad-comms/`, so `site/` never reaches an install; never put a file named `SKILL.md` in it.
+
 ## Source of truth
 
 This repo is the single source of truth. Author suggestions and builds in `skills/bmad-comms/`. Installed copies under `~/.agents/skills/bmad-comms` are runtime installs.
