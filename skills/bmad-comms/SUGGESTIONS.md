@@ -5,7 +5,7 @@ It is the self-healing backlog for the command itself: flaws, gaps, confusing be
 
 It holds **only open tickets**. A ticket is deleted when it is built. What was built is in `CHANGELOG.md` and git history, so this file stays small. Joining agents do not read it: `setup_comms.py` prints `open_tickets=` with each open ticket's id and title.
 
-**Next ID: BC-077.** Use it for the next ticket, then raise this number by one.
+**Next ID: BC-082.** Use it for the next ticket, then raise this number by one.
 
 ## How to add a suggestion
 
@@ -58,3 +58,43 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Problem:** `bridge.py spawn` (and `swap`, which calls it) starts `agent` or `claude` with no model option. A Cursor agent therefore runs on the default (Auto), and a Claude agent on its default model and effort. The owner asked to replace SysAdmin with a Cursor agent on a larger-context model, so the orchestrator had to start it by hand with `agent --model`, outside `spawn`, which loses the automatic join prompt and tab bookkeeping that `spawn` gives.
   - **Suggestion:** Add `--model <name>` to `spawn` and `swap`, passed as `agent --model <name>` for `--cli cursor` and `claude --model <name>` for `--cli claude`. For Claude, also add `--effort <level>` if the installed `claude` CLI supports it, and refuse it for Cursor with a clear error (the way `--permission-mode` is refused today). Refuse an unknown model early when the CLI can list models (`agent --list-models` or similar); otherwise pass it through and let the CLI report the error in the new tab. Document the options in SKILL.md (Swap heads) and PROTOCOL, and mention them in `--dry-run` output.
   - **Evidence / context:** `build_spawn_plan` in `scripts/bridge.py` builds `parts = [binary, "-n", name, "--settings", ...]` for Claude and `parts = [binary]` for Cursor, with no model flag. This SysAdmin was started by hand with `agent --model` on 2026-12-28.
+
+- [ ] **BC-077** — Team memory file loaded when an agent joins
+  - **Date:** 2026-12-28
+  - **Source:** user, after comparing with OpenClaw (bridge seq 1088–1093, session 261224-course-subscription)
+  - **Area:** bridge.py | setup_comms.py | SKILL.md | PROTOCOL.template.md
+  - **Problem:** BMAD keeps the project's memory (stories, plans, `.memlog.md`), but the team's own memory — the owner's standing rules, decisions and lessons — lives only in the chat log and handovers, so every handover repeats it and a new chat starts without it.
+  - **Suggestion:** Keep a short, curated `MEMORY.md` in the workspace (`_bmad-output/comms/` when BMAD output exists, else `.bmad-comms/`). `join` prints it, capped at a few KB. `bridge.py remember --core "<fact>"` adds a line.
+  - **Evidence / context:** OpenClaw's MEMORY.md tier (curated core loaded at session start, kept small).
+
+- [ ] **BC-078** — Daily notes searched on demand (`remember` / `recall`)
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1088–1093)
+  - **Area:** bridge.py | SKILL.md | PROTOCOL.template.md
+  - **Problem:** Details worth keeping either bloat handovers or are lost; nothing is searchable later without reading the whole log.
+  - **Suggestion:** `bridge.py remember "<note>"` appends a timestamped line to `memory/YYYY-MM-DD.md` next to MEMORY.md. Nothing loads it automatically; `bridge.py recall <word>` searches MEMORY.md and the daily notes.
+  - **Evidence / context:** OpenClaw's episodic tier (daily notes found by search, not injected).
+
+- [ ] **BC-079** — Save before forgetting: handover before kick/swap, nudge at 70% context
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1088–1093)
+  - **Area:** bridge.py | SKILL.md | references/managing-agents.md
+  - **Problem:** `kick` and `swap` remove an agent at once; when it left no handover the bridge builds one from the log, which misses what the agent knew. Nothing warns an agent before its context fills up.
+  - **Suggestion:** `kick` and `swap` first ask the agent for a handover (status `handover`) and only act when it has one, unless `--now`. The chat server sends an agent one reminder when its context passes 70%: save lasting facts with `remember` and refresh its handover.
+  - **Evidence / context:** OpenClaw's automatic memory flush before compaction.
+
+- [ ] **BC-080** — Setup reports what every agent loads at start
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1088–1093); found in seq 1065–1068 that WarriorWL's nested AGENTS.md guides cost about 33K tokens per agent
+  - **Area:** setup_comms.py
+  - **Problem:** Large always-loaded files (nested AGENTS.md, always-apply rules, CLAUDE.md imports) cost every agent context, and nobody sees it until an agent reports a full context.
+  - **Suggestion:** Setup prints the estimated tokens of the always-loaded files in the workspace, the largest ones first, and warns above a budget.
+  - **Evidence / context:** OpenClaw's bootstrap size caps and `/context list`.
+
+- [ ] **BC-081** — Chats survive a restart: permanent bridge folder, archive for /tmp chats
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1088–1093)
+  - **Area:** setup_comms.py | bridge.py | SKILL.md | references/remote-access.md
+  - **Problem:** Bridges live in `/tmp`, which macOS empties on restart, so the chat history and every handover are lost.
+  - **Suggestion:** New chats default to `~/.bmad-comms/bmad-comms-<branch>/`. Discovery searches both `/tmp` and `~/.bmad-comms`, so existing `/tmp` chats keep working where they are. For a chat still in `/tmp`, the chat server copies `log.jsonl` and the handovers to `~/.bmad-comms/archive/<session>/` every minute; `bridge.py archive` does it on demand.
+  - **Evidence / context:** Owner asked to keep this chat in `/tmp` and only archive its history (seq 1093).
