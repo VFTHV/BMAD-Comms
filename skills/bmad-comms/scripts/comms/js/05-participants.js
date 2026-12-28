@@ -28,6 +28,26 @@ const sortAgents = (agents) => {
   });
 };
 
+// BC-069: model and context usage, filled in by the chat server.
+const fmtTokens = (n) => {
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+};
+
+const contextHtml = (ctx) => {
+  if (!ctx || !ctx.total) return "";
+  const pct = Math.max(0, Math.min(100, Number(ctx.percent) || 0));
+  const level = pct >= 80 ? "high" : pct >= 50 ? "mid" : "low";
+  const tokens = `${fmtTokens(ctx.used)} / ${fmtTokens(ctx.total)}`;
+  const title = `${ctx.model}: ${ctx.used.toLocaleString()} of ${ctx.total.toLocaleString()} context tokens used`;
+  return `<div class="ctx ${level}" title="${esc(title)}">
+    <div class="ctx-line"><span class="ctx-model">${esc(ctx.model)}</span><span class="ctx-pct">${Math.round(pct)}%</span></div>
+    <div class="ctx-bar" role="progressbar" aria-label="Context used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span style="width:${pct}%"></span></div>
+    <div class="ctx-tokens">${esc(tokens)} tokens</div>
+  </div>`;
+};
+
 const renderAgents = (state) => {
   if (state && state.session) window.__BMAD_SESSION = state.session;
   const agents = sortAgents(Object.values(state?.agents || {}));
@@ -76,10 +96,14 @@ const renderAgents = (state) => {
         <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
         <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}${a.cli ? ` · ${esc(a.cli === "cursor" ? "Cursor" : "Claude")}` : ""}</div>
         <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
+        <div class="ctx-slot">${contextHtml(a.context)}</div>
         ${ws}
       </div>`;
     }).join("");
     lastAgentsSig = sig;
+    agents.forEach((a, i) => {
+      agentsEl.children[i].querySelector(".ctx-slot").dataset.sig = JSON.stringify(a.context || null);
+    });
     applyParticipantClasses();
     return;
   }
@@ -90,6 +114,12 @@ const renderAgents = (state) => {
     if (!seenEl) return;
     const text = `seen ${relTime(a.last_seen)}`;
     if (seenEl.textContent !== text) seenEl.textContent = text;
+    const slot = cards[i].querySelector(".ctx-slot");
+    const ctxSig = JSON.stringify(a.context || null);
+    if (slot && slot.dataset.sig !== ctxSig) {
+      slot.innerHTML = contextHtml(a.context);
+      slot.dataset.sig = ctxSig;
+    }
   });
 };
 

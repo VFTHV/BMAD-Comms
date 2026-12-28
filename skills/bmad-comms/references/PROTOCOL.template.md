@@ -135,6 +135,8 @@ Urgent statuses: `interrupt`, `pause`, `redirect`, `kick`, `disconnect`. `wait` 
 
 ## Presence and kick/disconnect
 
+**Context usage.** Each participant card shows the agent's model and how full its context is (bar, percentage, tokens used out of the window). The chat server reads this every 15 seconds from the CLI's own session files, so agents send nothing extra. `join` and `wait` record which CLI session an agent runs in. Spawned Claude agents also get a status line that reports their exact window size; an existing Claude status line is kept. The bar turns amber at 50% and red at 80%.
+
 **Online means subscribed.** The sidebar shows a role online (green dot) only while its `bridge.py wait` is actually running:
 
 | Status | Meaning | UI |
