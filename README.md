@@ -10,7 +10,7 @@ The installable skill is `skills/bmad-comms/`:
 - `CHANGELOG.md` — technical history of skill and chat changes
 - `commands/bmad-comms.md` — global slash-command definition (a short pointer to `SKILL.md`)
 - `references/` — read only when needed: `managing-agents.md`, `maintaining.md`, `remote-access.md`, and the `PROTOCOL.md` and `TESTER_PROMPT.md` templates
-- `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, and `comms/` (chat UI source: `index.html`, `partials/`, `css/`, `js/`; built into one `comms.html` in each bridge dir)
+- `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, `hub.py` (one page for every chat), and `comms/` (chat UI source: `index.html`, `partials/`, `css/`, `js/`; built into one `comms.html` in each bridge dir; the hub page in `comms/hub/`)
 
 The landing page (https://bmad-comms.netlify.app) lives in `site/`, a small React + Vite app with its own `package.json`. The skills installer copies only `skills/bmad-comms/`, so `site/` never reaches an install; never put a file named `SKILL.md` in it.
 
@@ -51,8 +51,12 @@ npx skills add . -g --skill bmad-comms -a cursor -a claude-code
 
 Each chat lives in `~/.bmad-comms/bmad-comms-<branch>/`, which survives a restart. Older chats in `/tmp` keep working, and their chat server copies the log, roster and handovers to `~/.bmad-comms/archive/` every minute. The team's memory lives in the project (`_bmad-output/comms/MEMORY.md` plus daily notes in `memory/`), written with `bridge.py remember` and searched with `bridge.py recall`. `MEMORY.md` is printed to every agent that joins.
 
+### Every chat in one page
+
+For chats in `~/.bmad-comms` (and any set up with `--hub`), `setup_comms.py` also starts one hub at http://127.0.0.1:8764/ that lists every chat (in `~/.bmad-comms` and `/tmp`), shows which have agents online, and opens each one at `/c/<folder>/`. On a chat page opened through the hub, the **Chats** menu next to the title (the drawer on a phone) switches chats. Each chat's own `server_url` keeps working.
+
 ### Phone and other devices (optional)
 
-The chat page listens only on this Mac. To use it from your phone, install [Tailscale](https://tailscale.com) on the Mac and the phone, then rerun `setup_comms.py` with `--remote tailscale` (http, token-protected) or `--remote tailscale-https` (https, needed for voice recording on the phone; first turn on HTTPS Certificates in the Tailscale admin console and Use Tailscale DNS on the phone). `bridge.py remote --copy` puts the access link on your clipboard. Never use a public tunnel: the page has no login of its own. Details: `skills/bmad-comms/references/remote-access.md`.
+Chat pages listen only on this Mac. To use them from your phone, install [Tailscale](https://tailscale.com) on the Mac and the phone, then rerun `setup_comms.py` with `--remote tailscale` (http, token-protected) or `--remote tailscale-https` (https, needed for voice recording on the phone; first turn on HTTPS Certificates in the Tailscale admin console and Use Tailscale DNS on the phone). For chats that use the hub, only the hub listens on the Tailscale address, with one token for every chat; an older chat with its own remote access keeps its own link. `bridge.py remote --copy` puts this chat's access link on your clipboard. Never use a public tunnel: the page has no login of its own. Details: `skills/bmad-comms/references/remote-access.md`.
 
 `setup_comms.py` copies the slash command into `~/.agents/commands/bmad-comms.md` when missing and symlinks `~/.claude/commands/bmad-comms.md` to that file.

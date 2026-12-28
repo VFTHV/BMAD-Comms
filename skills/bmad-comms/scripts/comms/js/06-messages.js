@@ -114,7 +114,9 @@ const attachmentsHtml = (entry) => {
   if (!atts.length) return "";
   const items = atts.map((att) => {
     if (!att || typeof att !== "object") return "";
-    const url = att.url || (att.file ? `/attachments/${encodeURIComponent(att.file)}` : "");
+    const raw = att.url || (att.file ? `/attachments/${encodeURIComponent(att.file)}` : "");
+    // BC-083: attachment paths are relative to the chat server, which may sit under the hub.
+    const url = raw.startsWith("/attachments/") ? API_BASE + raw : raw;
     if (!url) return "";
     const name = att.name || att.file || "attachment";
     return `<a class="attachment att-open" href="${esc(url)}" data-full="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(name)}">

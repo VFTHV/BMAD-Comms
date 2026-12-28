@@ -65,9 +65,10 @@ def _expand(path: str, depth: int = 0) -> list[str]:
     return out
 
 
-def build_page() -> str:
-    """Return the full chat page with every include pasted in."""
-    return "\n".join(_expand(INDEX)) + "\n"
+def build_page(index: str = INDEX) -> str:
+    """Return the full chat page (or another page under comms/, such as the
+    hub's comms/hub/index.html, BC-083) with every include pasted in."""
+    return "\n".join(_expand(index)) + "\n"
 
 
 def main() -> int:

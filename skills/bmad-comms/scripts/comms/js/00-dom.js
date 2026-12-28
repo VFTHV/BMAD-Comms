@@ -1,5 +1,13 @@
 const DEFAULT_PORT = "__DEFAULT_PORT__";
-const API_BASE = location.protocol === "file:" ? `http://127.0.0.1:${DEFAULT_PORT}` : "";
+// BC-083: over http the API sits next to this page, so the page works both
+// at its chat server's root and under the hub's /c/<folder>/. A page opened
+// as a file calls its chat server directly.
+const PAGE_DIR = location.protocol === "file:" ? "" : new URL(".", location.href).pathname.replace(/\/$/, "");
+const API_BASE = location.protocol === "file:" ? `http://127.0.0.1:${DEFAULT_PORT}` : PAGE_DIR;
+const hubMatch = /^(.*)\/c\/([^/]+)$/.exec(PAGE_DIR);
+// Under the hub: the hub's own path ("" at the root) and this chat's folder id.
+const HUB_BASE = hubMatch ? hubMatch[1] : null;
+const HUB_CHAT_ID = hubMatch ? (() => { try { return decodeURIComponent(hubMatch[2]); } catch { return hubMatch[2]; } })() : "";
 const $ = (id) => document.getElementById(id);
 const sidebar = $("sidebar");
 const messagesEl = $("messages");
