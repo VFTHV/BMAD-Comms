@@ -46,6 +46,5 @@ const composerHandle = $("composerHandle");
 const chatSection = document.querySelector("section.chat");
 const connDot = $("connDot");
 const connLabel = $("connLabel");
-const sessionPill = $("sessionPill");
 const bridgePath = $("bridgePath");
 

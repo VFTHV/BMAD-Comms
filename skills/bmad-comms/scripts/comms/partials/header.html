@@ -3,15 +3,15 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     <span class="menu-count" id="menuCount" hidden></span>
   </button>
-  <h1>__CHAT_TITLE__</h1>
-  <div class="chat-switch" id="chatSwitch" hidden>
-    <button type="button" class="chat-switch-button" id="chatSwitchButton" aria-expanded="false" aria-controls="chatSwitchMenu">
-      Chats
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
-    </button>
+  <div class="chat-switch" id="chatSwitch">
+    <h1>
+      <button type="button" class="chat-switch-button" id="chatSwitchButton" aria-controls="chatSwitchMenu" disabled>
+        <span class="chat-switch-title">__BRANCH_NAME__</span>
+        <svg class="chat-switch-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </button>
+    </h1>
     <nav class="chat-switch-menu chat-list" id="chatSwitchMenu" aria-label="Chats" hidden></nav>
   </div>
-  <span class="pill" id="sessionPill">session: —</span>
   <span class="pill"><span class="dot" id="connDot"></span><span id="connLabel">connecting…</span></span>
   <span class="pill filter-pill" id="filterPill" hidden></span>
   <span class="path" id="bridgePath"></span>

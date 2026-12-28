@@ -112,5 +112,6 @@ const appendPathsToInput = (paths) => {
   const addition = paths.join("\n");
   input.value = existing ? `${existing}\n${addition}` : addition;
   input.focus();
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 

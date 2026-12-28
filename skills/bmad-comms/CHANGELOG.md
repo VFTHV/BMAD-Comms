@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-28 — #86, #87
+
+- **Date:** 2026-12-28
+- **Tickets:** #86, #87
+- **Files:** `skills/bmad-comms/scripts/comms/partials/header.html`, `partials/sidebar.html`, `css/chat-switch.css`, `css/responsive.css`, `js/00-dom.js`, `js/07-poll.js`, `js/08-attachments.js`, `js/13-recording.js`, `js/19-chat-switch.js`, `references/PROTOCOL.template.md`, `references/remote-access.md`, `README.md`, `CHANGELOG.md`
+- **Title:** The chat name is the chat switcher; a pasted transcript grows the message box
+- **Body:** #86: the top bar drops "Comms" and the `session: …` chip. The chat's name is now a chip in the header-chip style (inside the `h1`). Served through the hub it has a down arrow and opens the chat list (each chat by its name, plus **All chats**); the arrow turns up while the list is open, Escape or a click outside closes it. The same chip and list work on a phone, where the list spans the header; the drawer's Chats list is gone. On a chat server's own page or a `file://` page the chip is plain, with no arrow or menu. #87: inserting a transcript (or a dropped file path) now fires an `input` event, so on a phone the message box grows to fit the text right away, and the unsent draft is saved without waiting for a keystroke.
+
 ## 2026-12-28 — #84 (BC-084)
 
 - **Date:** 2026-12-28

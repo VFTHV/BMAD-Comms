@@ -44,9 +44,7 @@ const appendEntries = (entries) => {
     unseenBelow += entries.length;
     updateJumpLatest();
   }
-  const latest = entries[entries.length - 1];
   lastSeq = Math.max(lastSeq, ...entries.map((e) => Number(e.seq) || 0));
-  if (latest?.session) sessionPill.textContent = `session: ${latest.session}`;
 };
 
 async function getJson(path) {
@@ -64,10 +62,6 @@ async function poll() {
       getJson(`/api/log?since=${lastSeq}`),
     ]);
     setConnection(true, "live");
-    if (state?.session) {
-      const sessionText = `session: ${state.session}`;
-      if (sessionPill.textContent !== sessionText) sessionPill.textContent = sessionText;
-    }
     renderAgents(state);
     appendEntries(Array.isArray(entries) ? entries : []);
     updateReceipts(state);
