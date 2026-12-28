@@ -104,6 +104,8 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
    It prints `seq=<N> from -> to [status]`. Keep `--message` short; put structured evidence in `--details`.
 4. **Re-arm** `wait --since <latest seq>` right away. You show online only while `wait` runs. If `wait` times out, check `read` and `log`; do not assume a message arrived.
 
+**Say what you're working on.** Before a task that takes more than a minute, show it on your card so the owner can see you're busy (your listener runs in the background, so the card would otherwise say "listening"): `bridge.py working --as <role> "<what, in a few words>"`, or add `--working "<what>"` to the `send` that acknowledges the task. The card shows it in amber with how long ago you started. Sending `done`, `fix_done`, `answer`, `passed`, `failed`, `handover`, `blocked` or `needs_info` clears it; `bridge.py working --as <role> --clear` clears it by hand. The card also turns amber on its own while your CLI session is mid-turn, and a note is dropped once your session has been quiet for 15 minutes.
+
 **Long tasks:** between steps, check the bridge with `bridge.py wait --as <role> --since <seq> --timeout 1` and handle urgent messages before continuing. If a check returns a message, handle it, since that advanced your cursor.
 
 **Reading more:** `log --tail N` for more lines, `log --seq N` for one full message, `log --json` or `read --json` for full records. Use them only when the one-line view is not enough.

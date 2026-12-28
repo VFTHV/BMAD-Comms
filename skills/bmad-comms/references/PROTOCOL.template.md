@@ -149,6 +149,10 @@ Urgent statuses: `interrupt`, `pause`, `redirect`, `kick`, `disconnect`. `wait` 
 | `offline` | agent ran `leave` | grey, offline |
 | `kicked` | disconnected by orchestrator/sys-admin/user | grey dashed card, offline |
 
+**Working overrides listening.** Agents usually keep `wait` running in the background while they work, so `status` alone can say `listening` mid-task. The card shows amber **working** instead when either:
+- the agent said what it is doing: `bridge.py working --as <role> "<what>"` (or `send ... --working "<what>"`). This sets `agents[role].working = {what, since}`; the `wait` heartbeat leaves it alone. Sending `done`, `fix_done`, `answer`, `passed`, `failed`, `handover`, `blocked`, `needs_info` or `leave` clears it, as does `working --as <role> --clear`. The card shows the text and how long ago it was set; `read` prints it too. If the agent's CLI session has been quiet for 15 minutes, the server clears a forgotten note.
+- the agent's CLI session (the one used for the context bar) was written in the last minute, i.e. a turn is in progress. The server adds `working: {source: "session"}` to `/api/state` only; it is never stored.
+
 An agent that joined, finished its turn, and did not re-arm `wait` stops heartbeating and drops offline on its own. There is no need to fake presence: just re-arm `wait` and it shows online again.
 
 **Kick / voluntary disconnect flow:**
@@ -294,6 +298,8 @@ python3 "{{BRIDGE_DIR}}/bridge.py" log --tail 50 --json # full records
 python3 "{{BRIDGE_DIR}}/bridge.py" agents
 python3 "{{BRIDGE_DIR}}/bridge.py" rename orchestrator --name "Winston (architect)"
 python3 "{{BRIDGE_DIR}}/bridge.py" heartbeat --as ROLE
+python3 "{{BRIDGE_DIR}}/bridge.py" working --as ROLE "building the checkout page"
+python3 "{{BRIDGE_DIR}}/bridge.py" working --as ROLE --clear
 python3 "{{BRIDGE_DIR}}/bridge.py" leave --as ROLE
 python3 "{{BRIDGE_DIR}}/bridge.py" path
 python3 "{{BRIDGE_DIR}}/bridge.py" path --mkdir artifacts

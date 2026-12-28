@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. `SUGGESTIONS.md` tracks requested work; this file records what landed.
 
+## 2026-12-28 — BC-082
+
+- **Date:** 2026-12-28
+- **Tickets:** BC-082
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `scripts/comms/js/02-format.js`, `scripts/comms/js/05-participants.js`, `scripts/comms/css/sidebar.css`, `scripts/comms/partials/sidebar.html`, `skills/bmad-comms/SKILL.md`, `references/PROTOCOL.template.md`, `skills/bmad-comms/CHANGELOG.md`, `skills/bmad-comms/SUGGESTIONS.md`
+- **Title:** Cards show "working" while an agent is busy, even with a background listener
+- **Body:** New `bridge.py working --as <id> "<what>"` (and `send --working "<what>"`) stores `agents[id].working = {what, since}`. The card shows amber "working", the text (two lines at most) and how long ago it was set; `read` prints it. The `wait` heartbeat no longer hides it, because the note is separate from `status`. Sending `done`, `fix_done`, `answer`, `passed`, `failed`, `handover`, `blocked`, `needs_info` or `leave` clears it, as does `working --clear`; `join` starts without one. The chat server also checks when each agent's CLI session file last changed (Claude transcript, Cursor `store.db` and its WAL): a change in the last 60 seconds adds `working: {source: "session"}` to `/api/state`, so a busy agent turns amber even if it never said so. A note whose session has been quiet for 15 minutes is cleared. SKILL.md asks agents to say what they're working on before any task longer than a minute.
+
 ## 2026-12-28 — BC-077, BC-078, BC-079, BC-080, BC-081
 
 - **Date:** 2026-12-28

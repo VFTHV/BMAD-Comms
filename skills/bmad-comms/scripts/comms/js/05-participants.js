@@ -83,18 +83,28 @@ const renderAgents = (state) => {
   // made the whole page look like it refreshes every second (and dropped text
   // selections). Update the ticker text in place instead.
   const sig = agents
-    .map((a) => [a.role, a.name || "", a.status || "unknown", a.workspace || "", isOnline(a) ? "1" : "0", isBusy(a) ? "1" : "0", a.color || ""].join("\u001f"))
+    .map((a) => {
+      const note = workingNote(a);
+      return [a.role, a.name || "", a.status || "unknown", a.workspace || "", isOnline(a) ? "1" : "0", isBusy(a) ? "1" : "0", a.color || "",
+        note ? `${note.source}:${note.what || ""}` : ""].join("\u001f");
+    })
     .join("\u001e");
   if (sig !== lastAgentsSig) {
     agentsEl.innerHTML = agents.map((a) => {
-      const online = isOnline(a);
-      const busy = isBusy(a);
+      const note = workingNote(a);
+      const online = isOnline(a) && !note;
+      const busy = isBusy(a) || Boolean(note);
       const classes = ["agent", online ? "" : (busy ? "busy" : "offline"), a.status === "kicked" ? "kicked" : ""].filter(Boolean).join(" ");
       const dotClass = online ? "on" : (busy ? "busy" : "");
+      const status = note ? "working" : (a.status || "unknown");
+      const doing = note && note.what
+        ? `<div class="working-note" title="${esc(note.what)}">${esc(note.what)}${note.since ? ` <span class="working-since">· ${esc(relTime(note.since).replace(" ago", ""))}</span>` : ""}</div>`
+        : "";
       const ws = a.workspace ? `<div class="meta" title="${esc(a.workspace)}">${esc(a.workspace.split("/").slice(-2).join("/"))}</div>` : "";
       return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" data-status="${esc(a.status || "")}" draggable="true" role="button" tabindex="0" aria-pressed="false" title="Click to filter, drag to reorder, right-click to kick or clear">
         <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
-        <div class="role">${esc(a.role)} · ${esc(a.status || "unknown")}${a.cli ? ` · ${esc(a.cli === "cursor" ? "Cursor" : "Claude")}` : ""}</div>
+        <div class="role">${esc(a.role)} · ${esc(status)}${a.cli ? ` · ${esc(a.cli === "cursor" ? "Cursor" : "Claude")}` : ""}</div>
+        ${doing}
         <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
         <div class="ctx-slot">${contextHtml(a.context)}</div>
         ${ws}
@@ -114,6 +124,12 @@ const renderAgents = (state) => {
     if (!seenEl) return;
     const text = `seen ${relTime(a.last_seen)}`;
     if (seenEl.textContent !== text) seenEl.textContent = text;
+    const sinceEl = cards[i].querySelector(".working-since");
+    const note = workingNote(a);
+    if (sinceEl && note && note.since) {
+      const since = `· ${relTime(note.since).replace(" ago", "")}`;
+      if (sinceEl.textContent !== since) sinceEl.textContent = since;
+    }
     const slot = cards[i].querySelector(".ctx-slot");
     const ctxSig = JSON.stringify(a.context || null);
     if (slot && slot.dataset.sig !== ctxSig) {

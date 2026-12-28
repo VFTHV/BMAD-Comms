@@ -88,6 +88,9 @@ aside h2 {
 #agents .agent .role { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 #agents .agent .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
 #agents .agent.offline { opacity: 0.62; }
+/* BC-082: what the agent is working on */
+#agents .agent .working-note { margin-top: 3px; font-size: 12px; color: var(--warn); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#agents .agent .working-since { color: var(--muted); font-size: 11px; }
 /* BC-069: context usage on each card */
 #agents .agent .ctx { margin-top: 5px; font-size: 11px; color: var(--muted); --ctx: var(--ok); }
 #agents .agent .ctx.mid { --ctx: var(--warn); }
