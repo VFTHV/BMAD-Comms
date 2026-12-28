@@ -53,6 +53,46 @@ Author this file in `/Users/vadimfattakhov/Coding/BMAD-Comms`. Log suggestions o
   - **Suggestion:** Ask the owner to finish that sentence, then rewrite this ticket with the real problem and fix. Do not implement a guess.
   - **Evidence / context:** User message on 2026-12-25 (bridge seq 146) contains the truncated line "Then another thing is if the agent has not been ." Logged only; waiting for the rest of the request.
 
+- [ ] **BC-070** — Let `spawn` and `swap` choose the new agent's model (and Claude's effort)
+  - **Date:** 2026-12-28
+  - **Source:** orchestrator handover for sys-admin, after the owner's request (bridge seq 1056, session 261224-course-subscription)
+  - **Area:** bridge.py | SKILL.md | PROTOCOL.template.md
+  - **Problem:** `bridge.py spawn` (and `swap`, which calls it) starts `agent` or `claude` with no model option. A Cursor agent therefore runs on the default (Auto), and a Claude agent on its default model and effort. The owner asked to replace SysAdmin with a Cursor agent on a larger-context model, so the orchestrator had to start it by hand with `agent --model`, outside `spawn`, which loses the automatic join prompt and tab bookkeeping that `spawn` gives.
+  - **Suggestion:** Add `--model <name>` to `spawn` and `swap`, passed as `agent --model <name>` for `--cli cursor` and `claude --model <name>` for `--cli claude`. For Claude, also add `--effort <level>` if the installed `claude` CLI supports it, and refuse it for Cursor with a clear error (the way `--permission-mode` is refused today). Refuse an unknown model early when the CLI can list models (`agent --list-models` or similar); otherwise pass it through and let the CLI report the error in the new tab. Document the options in SKILL.md (Swap heads) and PROTOCOL, and mention them in `--dry-run` output.
+  - **Evidence / context:** `build_spawn_plan` in `scripts/bridge.py` builds `parts = [binary, "-n", name, "--settings", ...]` for Claude and `parts = [binary]` for Cursor, with no model flag. This SysAdmin was started by hand with `agent --model` on 2026-12-28.
+
+- [ ] **BC-071** — SUGGESTIONS.md keeps only open tickets, and joining never reads it
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1068, session 261224-course-subscription)
+  - **Area:** SUGGESTIONS.md | SKILL.md | setup_comms.py | bmad-comms command | README.md
+  - **Problem:** SUGGESTIONS.md is 107 KB, almost all of it finished tickets, and every agent is told to read it on join (step 0). That alone can cost about 27K tokens before any work starts. Finished work is already recorded in git history and CHANGELOG.md.
+  - **Suggestion:** Delete every finished ticket and change the rule: a ticket is deleted when it is built, never moved to a Done list. `setup_comms.py` prints `open_tickets=` with each open ticket's id and title, so step 0 uses that line instead of reading the file. Only an agent that logs or builds a ticket opens SUGGESTIONS.md.
+  - **Evidence / context:** New SysAdmin was at 42% of a 300K context right after joining (bridge seq 1066).
+
+- [ ] **BC-072** — Short core SKILL.md, with role-specific parts in separate files
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1068, session 261224-course-subscription)
+  - **Area:** SKILL.md | references/ | bmad-comms command | TESTER_PROMPT.template.md
+  - **Problem:** Every agent loads all of SKILL.md (43 KB): install and git steps, the build workflow, Tailscale setup, swap heads and chat page details, though most roles never use them. Claude agents also load the 9 KB command file, which repeats much of SKILL.md. The tester's prompt tells it to read the whole 40 KB PROTOCOL.md before doing anything.
+  - **Suggestion:** Keep SKILL.md to what every agent needs: join, listen, reply, kick handling, file locations and role rules. Move the rest into reference files that are read only when needed: `references/maintaining.md` (SysAdmin: source repo, install, git, build, suggestions, command sync, chat page source), `references/swap-heads.md` (orchestrator, or anyone asked to spawn, kick or swap), `references/remote-access.md` (phone access via Tailscale). Cut the command file to a short pointer to SKILL.md. Tell the tester to look things up in PROTOCOL.md when needed instead of reading it whole.
+  - **Evidence / context:** Owner asked for different loads per role (bridge seq 1068).
+
+- [ ] **BC-073** — Short CLI output by default for log, read, send and join
+  - **Date:** 2026-12-28
+  - **Source:** user (bridge seq 1068, session 261224-course-subscription)
+  - **Area:** bridge.py | SKILL.md | PROTOCOL.template.md
+  - **Problem:** `log --tail 20` prints 20 full JSON records, `read` prints the whole state.json (every participant with every field, plus the last message), and `send` and `join` print the full record back, so each reply repeats the whole message the agent just wrote. Every agent pays for this on join and on every reply.
+  - **Suggestion:** By default, `log` prints one line per message (number, sender, recipient, status, the message shortened to 300 characters), `read` prints a short list of participants, and `send` and `join` print one line with the new message number. `--json` gives the full records as before, and `log --seq N` prints one full message. `wait` stays unchanged. Joining reads the last 10 messages instead of 20.
+  - **Evidence / context:** Join and orientation output was about 4K tokens for the new SysAdmin (2026-12-28).
+
+- [ ] **BC-074** — Setup stops warning about command copies that are identical
+  - **Date:** 2026-12-28
+  - **Source:** sys-admin (2026-12-28, session 261224-course-subscription)
+  - **Area:** sync_commands.py | setup_comms.py
+  - **Problem:** Every setup run prints 11 `WARN ... identical content; not replaced` lines. Nothing is wrong, but every agent reads them on join.
+  - **Suggestion:** Don't print identical copies during setup; `sync_commands.py --check` still lists them.
+  - **Evidence / context:** setup output on 2026-12-28 for the SysAdmin join.
+
 ## Done tickets
 
 - [x] **BC-069** — Show each agent's context usage and model on its card
