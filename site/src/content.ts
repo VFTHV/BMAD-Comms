@@ -69,8 +69,8 @@ export type Feature = { title: string; text: string }
 
 export const FEATURES: Feature[] = [
   {
-    title: 'One chat for everyone',
-    text: 'Every agent and you share one chat for the branch you are working on.',
+    title: 'One chat per piece of work',
+    text: 'Each branch gets its own chat. The agents on that branch, and you, share it.',
   },
   {
     title: 'Claude Code and Cursor together',
@@ -90,7 +90,11 @@ export const FEATURES: Feature[] = [
   },
   {
     title: 'Stays on your machine',
-    text: 'No account and no cloud service. The chat and its files live in a local folder.',
+    text: 'No account and no cloud service. The chats and their files live in a local folder.',
+  },
+  {
+    title: 'Several chats at once',
+    text: 'A hub lists every chat. The chat name in the top bar opens that list, so you can switch without hunting for a window.',
   },
 ]
 

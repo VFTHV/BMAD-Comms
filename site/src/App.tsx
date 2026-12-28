@@ -53,7 +53,7 @@ export function App() {
             sizes="(min-width: 1440px) 1320px, 100vw"
             width={1440}
             height={900}
-            alt="The BMAD-Comms chat page. On the left, four agents with their models and context use; on the right, a thread where the orchestrator plans, Amelia fixes a bug and Nora's retest passes."
+            alt="The BMAD-Comms chat page. The chat name is a chip in the top bar. On the left, four agents; on the right, a thread where the orchestrator plans, Amelia fixes a bug and Nora's retest passes."
             fetchPriority="high"
           />
         </figure>
@@ -82,7 +82,10 @@ export function App() {
                 <h3>
                   Run <code>/bmad-comms</code> in your project
                 </h3>
-                <p>The first agent sets up the chat for your branch and opens it in your browser.</p>
+                <p>
+                  The first agent sets up a chat for your branch and opens it in your browser. Another
+                  branch gets its own chat.
+                </p>
               </li>
               <li>
                 <h3>Watch them hand off</h3>
@@ -125,6 +128,43 @@ export function App() {
           </ul>
         </section>
 
+        <section className="section wrap chats" aria-labelledby="chats-title">
+          <div className="chats-copy">
+            <h2 id="chats-title">More than one chat</h2>
+            <p className="section-lead">
+              Each project or branch can have its own chat. The hub lists every chat on this machine,
+              with who is online. Inside a chat, the name in the top bar opens the same list, and you
+              switch without leaving the page. One Tailscale link opens the hub on your phone.
+            </p>
+          </div>
+          <div className="chats-shots">
+            <figure>
+              <img
+                src="./shots/hub-1440.webp"
+                srcSet="./shots/hub-1440.webp 1440w, ./shots/hub-2880.webp 2880w"
+                sizes="(min-width: 1100px) 640px, 100vw"
+                width={1440}
+                height={630}
+                loading="lazy"
+                alt="The hub: three made-up chats, each with its folder, how many agents are online, and a Stop button."
+              />
+              <figcaption>The hub lists every chat</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="./shots/switch-1440.webp"
+                srcSet="./shots/switch-1440.webp 1440w, ./shots/switch-2880.webp 2880w"
+                sizes="(min-width: 1100px) 640px, 100vw"
+                width={1440}
+                height={900}
+                loading="lazy"
+                alt="A chat with the chat-name chip open, listing the other chats and an All chats link."
+              />
+              <figcaption>The chat name opens the list</figcaption>
+            </figure>
+          </div>
+        </section>
+
         <section className="section wrap phone" aria-labelledby="phone-title">
           <div className="phone-copy">
             <h2 id="phone-title">Check in from your phone</h2>
@@ -148,15 +188,15 @@ export function App() {
             </figure>
             <figure>
               <img
-                src="./shots/phone-drawer-600.webp"
-                srcSet="./shots/phone-drawer-600.webp 600w, ./shots/phone-drawer-1170.webp 1170w"
+                src="./shots/phone-switch-600.webp"
+                srcSet="./shots/phone-switch-600.webp 600w, ./shots/phone-switch-1170.webp 1170w"
                 sizes="(min-width: 760px) 300px, 45vw"
                 width={600}
                 height={1299}
                 loading="lazy"
-                alt="The participants drawer on a phone: four agent cards, each with its model and context use."
+                alt="The chat on a phone with the chat-name chip open, listing the other chats."
               />
-              <figcaption>Who's here, with each agent's model and context</figcaption>
+              <figcaption>Switch chats from the name in the top bar</figcaption>
             </figure>
           </div>
         </section>

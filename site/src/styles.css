@@ -640,6 +640,29 @@ pre {
   border-top: 1px solid var(--border);
 }
 
+/* Several chats */
+
+.chats-shots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(20px, 3vw, 40px);
+  margin-top: 48px;
+}
+
+.chats-shots img {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 30px 60px -36px rgb(0 0 0 / 0.8);
+}
+
+
+.chats-shots figcaption {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
 /* Phone */
 
 .phone {
@@ -761,7 +784,8 @@ pre {
   .features,
   .team,
   .how,
-  .phone {
+  .phone,
+  .chats-shots {
     grid-template-columns: 1fr;
   }
 
