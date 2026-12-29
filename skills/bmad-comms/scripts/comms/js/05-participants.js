@@ -42,9 +42,8 @@ const contextHtml = (ctx) => {
   const tokens = `${fmtTokens(ctx.used)} / ${fmtTokens(ctx.total)}`;
   const title = `${ctx.model}: ${ctx.used.toLocaleString()} of ${ctx.total.toLocaleString()} context tokens used`;
   return `<div class="ctx ${level}" title="${esc(title)}">
-    <div class="ctx-line"><span class="ctx-model">${esc(ctx.model)}</span><span class="ctx-pct">${Math.round(pct)}%</span></div>
+    <div class="ctx-line"><span class="ctx-model">${esc(ctx.model)}</span><span class="ctx-tokens">${esc(tokens)} tokens</span><span class="ctx-pct">${Math.round(pct)}%</span></div>
     <div class="ctx-bar" role="progressbar" aria-label="Context used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span style="width:${pct}%"></span></div>
-    <div class="ctx-tokens">${esc(tokens)} tokens</div>
   </div>`;
 };
 
@@ -67,6 +66,17 @@ const renderAgents = (state) => {
     } else {
       applyToOptions(optionsHtml, knownAgents);
     }
+  }
+
+  // A saved participant filter can name someone who has since left: drop it,
+  // or the chat would stay filtered on a card that no longer exists.
+  if (agents.length) {
+    const present = new Set(agents.map((a) => a.role));
+    let dropped = false;
+    Array.from(selectedParticipants).forEach((role) => {
+      if (!present.has(role)) { selectedParticipants.delete(role); dropped = true; }
+    });
+    if (dropped) applyFilter();
   }
 
   if (!agents.length) {
@@ -102,10 +112,9 @@ const renderAgents = (state) => {
         : "";
       const ws = a.workspace ? `<div class="meta" title="${esc(a.workspace)}">${esc(a.workspace.split("/").slice(-2).join("/"))}</div>` : "";
       return `<div class="${classes}" style="--agent-color:${agentColorVar(a.role)}" data-role="${esc(a.role)}" data-status="${esc(a.status || "")}" draggable="true" role="button" tabindex="0" aria-pressed="false" title="Click to filter, drag to reorder, right-click to kick or clear">
-        <div class="name"><span class="dot ${dotClass}"></span>${esc(a.name || a.role)}</div>
+        <div class="name"><span class="dot ${dotClass}"></span><span class="name-text">${esc(a.name || a.role)}</span><span class="seen-top"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></span></div>
         <div class="role">${esc(a.role)} · ${esc(status)}${a.cli ? ` · ${esc(a.cli === "cursor" ? "Cursor" : "Claude")}` : ""}</div>
         ${doing}
-        <div class="meta"><span class="seen">seen ${esc(relTime(a.last_seen))}</span></div>
         <div class="ctx-slot">${contextHtml(a.context)}</div>
         ${ws}
       </div>`;

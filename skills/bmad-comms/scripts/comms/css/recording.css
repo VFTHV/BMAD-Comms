@@ -144,3 +144,25 @@ button.history-ghost { background: transparent; }
   border-radius: 8px;
   padding: 6px 9px;
 }
+
+/* #107: recordings kept after a failed transcription. */
+.failed-recordings { display: grid; gap: 6px; }
+.failed-recordings[hidden] { display: none !important; }
+.failed-rec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 10%, var(--panel-2));
+  font-size: 12px;
+}
+.failed-rec.busy { opacity: 0.7; }
+.failed-body { display: grid; gap: 2px; min-width: 0; }
+.failed-detail { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.failed-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.failed-actions button { padding: 3px 9px; font-size: 11px; border-radius: 6px; }
+.failed-actions button.armed { color: var(--danger); border-color: var(--danger); }

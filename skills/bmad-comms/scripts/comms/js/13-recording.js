@@ -192,9 +192,47 @@ const insertAtCursor = (text) => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
+// #107: one transcribe request. Returns the text; throws with a plain reason
+// when the request fails or the transcript is empty.
+const requestTranscript = async (blob) => {
+  const data = await blobToBase64(blob);
+  const res = await fetch(API_BASE + "/api/transcribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mime: blob.type || "audio/webm", data }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+  const text = String(payload.text || "").trim();
+  if (!text) throw new Error("empty transcript");
+  return { text, transcript: payload.transcript };
+};
+
+const failureReason = (err) => (
+  err instanceof TypeError ? "could not reach the chat server" : String((err && err.message) || err)
+);
+
+// Put a finished transcript where the user wants it. A clipboard problem must
+// not count as a failed transcription (the audio is only kept on failure).
+const deliverTranscript = async ({ text, transcript }) => {
+  if (transcript) rememberTranscript(transcript);
+  if (whisperSettings.pasteIntoChat !== false) {
+    insertAtCursor(text);
+    playCue("paste");
+  }
+  if (whisperSettings.copyToClipboard !== false && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      errorText.textContent = "Transcript ready, but copying it to the clipboard failed.";
+    }
+  }
+};
+
 const finishRecording = async () => {
   if (!mediaRecorder) return;
   const recorder = mediaRecorder;
+  const durationMs = currentRecordElapsed();
   const blob = await new Promise((resolve) => {
     recorder.onstop = () => resolve(new Blob(recordChunks, { type: recorder.mimeType || "audio/webm" }));
     if (recorder.state !== "inactive") recorder.stop();
@@ -216,26 +254,12 @@ const finishRecording = async () => {
   }
   recordBtn.title = "Transcribing";
   try {
-    const data = await blobToBase64(blob);
-    const res = await fetch(API_BASE + "/api/transcribe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mime: blob.type || "audio/webm", data }),
-    });
-    const payload = await res.json();
-    if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
-    const text = String(payload.text || "").trim();
-    if (!text) throw new Error("empty transcript");
-    if (payload.transcript) rememberTranscript(payload.transcript);
-    if (whisperSettings.pasteIntoChat !== false) {
-      insertAtCursor(text);
-      playCue("paste");
-    }
-    if (whisperSettings.copyToClipboard !== false && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    }
+    await deliverTranscript(await requestTranscript(blob));
   } catch (err) {
-    errorText.textContent = `Transcription failed: ${err.message}`;
+    const reason = failureReason(err);
+    // #107: keep the audio only when transcription fails.
+    const kept = await keepFailedRecording(blob, durationMs, reason);
+    errorText.textContent = `Transcription failed: ${reason}.` + (kept ? " Your recording was kept: Retry or Download it below." : "");
   } finally {
     recordState = "idle";
     recordBtn.title = "Start recording";

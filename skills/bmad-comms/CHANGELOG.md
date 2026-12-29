@@ -2,6 +2,62 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-29 — jump to latest chip
+
+- **Date:** 2026-12-29
+- **Tickets:** none (owner request, chat message #362)
+- **Files:** `scripts/comms/partials/chat.html`, `css/messages.css`, `css/responsive.css`, `CHANGELOG.md`
+- **Title:** The "Jump to latest" chip sits at the bottom centre of the message list
+- **Body:** The chip floated at the bottom right of the whole chat section, which on a phone put it over the composer. The message list and the chip now share a `.messages-wrap` box, and the chip is centred 12px above its bottom edge, on phone and desktop alike. It no longer depends on `--composer-height`.
+
+## 2026-12-29 — phone bubbles
+
+- **Date:** 2026-12-29
+- **Tickets:** none (owner request, chat message #337)
+- **Files:** `scripts/comms/css/responsive.css`, `CHANGELOG.md`
+- **Title:** Phone layout: your messages sit on the right, the others on the left
+- **Body:** On a phone the message bubbles grew to the full width, so side no longer showed who sent what. They now stop at 90% of the list width, so the owner's messages (already right-aligned) sit on the right and every other sender's on the left, as on desktop.
+
+## 2026-12-29 — mobile settings panel overlap
+
+- **Date:** 2026-12-29
+- **Tickets:** none (owner report, chat message #322)
+- **Files:** `scripts/comms/css/responsive.css`, `CHANGELOG.md`
+- **Title:** Phone layout: the recording settings panel no longer covers the To and buttons rows
+- **Body:** On a phone, opening the recording settings could draw the panel over the To / Type row and the record buttons until the device was rotated. Cause: the composer grid has a max-height; when its content was taller, the panel's row shrank (an `overflow: auto` item counts as zero height) but the panel kept its height and spilled upward. The grid rows are now `minmax(min-content, auto)`, so no row shrinks below its item and the composer scrolls instead; the panel's height cap is `max(160px, min(50dvh, 70dvh - 260px))` so on normal phones everything still fits without scrolling.
+
+## 2026-12-29 — #106
+
+- **Date:** 2026-12-29
+- **Tickets:** #106
+- **Files:** `scripts/bridge.py`, `SKILL.md`, `references/managing-agents.md`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** A git worktree per chat
+- **Body:** New `bridge.py worktree add|list|remove|env-sync`. `add` gives the chat its own worktree of a repo, cut from the remote's default branch (or `--base`) on its own branch, so the owner's main checkout is never switched. Modes: `chat` (default, `<bridge>/worktrees/<repo>`), `local` (no worktree, the owner's checkout) and `container` (next to the main checkout in a folder the owner names, named after the branch). It copies the gitignored `.env*` files (names printed, never contents); `env-sync` appends variables that exist only in the worktree to the main checkout's env file (never changes existing keys). Worktrees are registered in `<bridge>/.worktrees.json`. `stop-chat` deletes `node_modules` in the registered worktrees (kept while a server still runs from one) and lists it as `worktrees_cleaned`. `SKILL.md` has one rule line; `references/managing-agents.md` has the section.
+
+## 2026-12-29 — #107
+
+- **Date:** 2026-12-29
+- **Tickets:** #107
+- **Files:** `scripts/comms/js/13-recording.js`, `js/13b-failed-recordings.js` (new), `partials/composer.html`, `css/recording.css`, `css/responsive.css`, `index.html`, `CHANGELOG.md`, `references/maintaining.md`
+- **Title:** Keep the recording when transcription fails
+- **Body:** Dictating with the record button no longer loses the audio when transcription fails (network, server or API error, or an empty transcript), after the Whisper desktop app. The recording is kept in the browser (IndexedDB, one store per chat, at most 5, oldest dropped), so it survives a lost connection and a page reload. A notice above the message box shows when it was recorded, its length, size and the reason, with **Retry** (send the same audio again), **Download** (saves `recording-<date>-<time>.webm` or `.m4a`) and **Discard** (asks for a second tap within 3 seconds). A successful retry inserts the transcript as usual and deletes the audio. A recording that succeeds the first time is never saved. A clipboard error after a good transcript no longer counts as a failed transcription. On phones the notice takes its own row above the message box. No audio is written to the chat folder, logs or server.
+
+## 2026-12-29 — #105
+
+- **Date:** 2026-12-29
+- **Tickets:** #105
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/02-format.js`, `js/06-messages.js`, `js/07-poll.js`, `css/messages.css`, `SKILL.md`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Hand the owner a login or key without putting it in the chat
+- **Body:** An agent that creates an account the owner needs (a stage test login, for example) saves the value with `printf %s '<value>' | bridge.py secret set <name>` and writes `{{secret:<name>}}` in the message. The value goes into `<bridge>/.secrets.json` (0600), read from stdin so it is never in a process list; it is not in `log.jsonl` or `state.json`, not in the archive copy, and not served as a file. `secret list` prints names, `secret rm <name>` deletes one. The chat page shows the placeholder as stars and fetches the values of the names on screen from `GET /api/secrets?names=...` (same access rules as the rest of the API; only names it asks for and only saved ones) into memory. The message's own Copy button copies the text with each placeholder replaced by its value, using a value already fetched so the copy still happens on the tap on a phone; a secret saved after the message appeared is fetched when Copy is pressed. A placeholder with no saved value is copied as its name. Read aloud says "hidden". No new buttons. `SKILL.md` carries one line telling agents how.
+
+## 2026-12-29 — #102, #103, #104
+
+- **Date:** 2026-12-29
+- **Tickets:** #102, #103, #104
+- **Files:** `scripts/comms/partials/sidebar.html`, `css/sidebar.css`, `css/responsive.css`, `js/00-dom.js`, `js/04-filter.js`, `js/05-participants.js`, `js/07-poll.js`, `js/09-participant-menu.js`, `js/17-mobile.js`, `CHANGELOG.md`
+- **Title:** A "Messages to me" toggle in the participants sidebar; shorter participant cards; filters survive a reload
+- **Body:** A switch card above the participant cards filters the chat to messages whose recipients include `user`, whoever sent them. A broadcast to `all` does not count. The card shows how many such messages the chat holds. It works together with the participant filter and the find box (a message must pass all of them), is saved per chat in `localStorage`, adds "to me" to the header filter pill, and **Show all** turns it off along with the participant filter. It is a real button (`role="switch"`, `aria-checked`) and has a 44px tap height on a phone. #104: the participant filter, the find text and the toggle are saved in `localStorage` under one per-chat key (`bmad-comms-filter`, plus the port for `file://` and the chat id under the hub, as the composer memory does) and restored at load, before the first poll. The key cannot use the session name, which the page learns only after its first poll. A saved participant who has left is dropped once the roster arrives. The history replay on load no longer lets an old `clear` record remove a restored participant filter, and on a phone a restored find text opens the find box. #103: participant cards lose two lines. The "seen ... ago" text moves to the top right of the name row (same size and color as before), and the "N / M tokens" text moves from under the context bar to the model line, between the model name and the percentage. The bar stays below. Long names and model names are cut with an ellipsis instead of pushing the right-hand text out.
+
 ## 2026-12-29 — #96, #97, #98, #99, #100
 
 - **Date:** 2026-12-29
