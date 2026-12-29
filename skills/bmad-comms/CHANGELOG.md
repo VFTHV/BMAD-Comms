@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-29 — #96, #97, #98, #99, #100
+
+- **Date:** 2026-12-29
+- **Tickets:** #96, #97, #98, #99, #100, #70 (`--effort` only)
+- **Files:** `skills/bmad-comms/scripts/bridge.py`, `references/managing-agents.md`, `CHANGELOG.md`
+- **Title:** Claude spawns start again, keep MCP secrets out of the chat folder, take `--effort`; same-id swaps keep the handover and history
+- **Body:** Claude spawns passed the prompt right after `--mcp-config`, which takes several values, so Claude read the prompt as a second config file and exited. The tab closed at once and iTerm's `write text` timed out, so every Claude spawn and swap since #94 failed. Spawn now ends the options with `--`. A tab whose agent fails to start now stays open with the exit status instead of vanishing; a normal quit still closes it. `swap <id>` with no `--new-id` wrote the new handover into `artifacts/<id>/` and then `--clean` deleted that folder, and the default clear removed every message under the shared id. A same-id swap now kicks instead of clearing, and `--clean` empties the folder but keeps the new `HANDOVER.md`. Spawn also wrote the owner's MCP server entries, including a GitHub token, into `<BRIDGE_DIR>/.spawn-mcp-<id>.json` (#98). It now builds the slim config at tab start through a process substitution calling the internal `bridge.py mcp-config` (refuses to print to a terminal), so no file is written and no secret is in the command text; leftover `.spawn-mcp-*.json` files are removed at the next spawn. `spawn` and `swap` take `--effort low|medium|high|xhigh|max` for Claude agents (part of #70; model choice is still open). A swap's new iTerm tab once showed the long command typed at the prompt without running it, after the old agent was already cleared (#99). The tab now types one short line that runs `.spawn/<id>.sh`; spawn waits for that script's `.started` marker, presses Enter once if it is missing, and raises (leaving the old agent in place) if it still never ran. `swap --handover artifacts/<old>/HANDOVER.md` skipped the wait for the old agent's reply, so a successor could get the stale copy written when the old agent started (#100). The wait now also runs when `--handover` names the old agent's own file; a handover at any other path is used as given.
+
 ## 2026-12-28 — #94
 
 - **Date:** 2026-12-28

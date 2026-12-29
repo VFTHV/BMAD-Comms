@@ -1227,6 +1227,9 @@ def _applescript_string(text: str) -> str:
 
 
 SKILL_DIR = os.path.expanduser("~/.agents/skills/bmad-comms")
+MCP_SUBST = "__BMAD_MCP_CONFIG__"
+SPAWN_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
 ROLE_MCP_ALLOW = {
     "tester": ("chrome", "browser"),
     "orchestrator": ("github",),
@@ -1279,10 +1282,6 @@ def collect_claude_mcp_servers(workspace: str) -> dict:
     return servers
 
 
-def spawn_mcp_config_path(participant: str) -> str:
-    return os.path.join(BASE_DIR, f".spawn-mcp-{participant}.json")
-
-
 def slim_claude_mcp_servers(kind: str, workspace: str) -> dict | None:
     """Allowed MCP servers for a Claude spawn, or None to leave the default set."""
     allow = ROLE_MCP_ALLOW.get(kind)
@@ -1298,14 +1297,89 @@ def slim_claude_mcp_servers(kind: str, workspace: str) -> dict | None:
     return kept
 
 
-def write_spawn_mcp_config(participant: str, servers: dict) -> str:
-    path = spawn_mcp_config_path(participant)
-    payload = json.dumps({"mcpServers": servers}, indent=2) + "\n"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(payload)
-    os.chmod(path, 0o600)
-    return path
+def spawn_dir() -> str:
+    return os.path.join(BASE_DIR, ".spawn")
+
+
+def spawn_script_path(participant: str) -> str:
+    return os.path.join(spawn_dir(), f"{participant}.sh")
+
+
+def spawn_marker_path(participant: str) -> str:
+    return os.path.join(spawn_dir(), f"{participant}.started")
+
+
+def _iterm_session_script(session_id: str, body: str) -> str:
+    return (
+        'tell application "iTerm"\n'
+        "  repeat with w in windows\n"
+        "    repeat with t in tabs of w\n"
+        "      repeat with s in sessions of t\n"
+        f"        if unique id of s is {_applescript_string(session_id)} then\n"
+        f"          {body}\n"
+        "        end if\n"
+        "      end repeat\n"
+        "    end repeat\n"
+        "  end repeat\n"
+        "end tell"
+    )
+
+
+def wait_for_spawn_start(plan: dict, session_id: str, seconds: float = 10.0) -> None:
+    """Wait for the new tab's script to run; press Enter once if it did not (#99)."""
+    marker = plan["marker_path"]
+    for attempt in range(2):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if os.path.exists(marker):
+                return
+            time.sleep(0.25)
+        if attempt == 0 and session_id and plan.get("terminal") == "iterm":
+            subprocess.run(
+                ["osascript", "-e", _iterm_session_script(session_id, 'tell s to write text ""')],
+                capture_output=True, text=True, timeout=15,
+            )
+    raise ValueError(
+        f"the new tab for {plan['participant']} did not run its start script "
+        f"({plan['script_path']}); close that tab and try again. Nothing else was changed."
+    )
+
+
+def cmd_mcp_config(args: argparse.Namespace) -> int:
+    """Internal: print the slim MCP config for a Claude spawn (#98).
+
+    The spawn command reads it through a process substitution, so the
+    owner's MCP secrets are never written into the bridge folder or the
+    command text. Refuses to print to a terminal.
+    """
+    if sys.stdout.isatty():
+        print("mcp-config is internal to spawn; it will not print to a terminal", file=sys.stderr)
+        return 2
+    try:
+        kind = validate_role(args.kind, allow_user=False)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    servers = slim_claude_mcp_servers(kind, os.path.abspath(args.workspace))
+    sys.stdout.write(json.dumps({"mcpServers": servers or {}}) + "\n")
+    return 0
+
+
+def remove_stale_spawn_mcp_files() -> int:
+    """Delete .spawn-mcp-*.json files that older versions left in the bridge folder."""
+    removed = 0
+    try:
+        names = os.listdir(BASE_DIR)
+    except OSError:
+        return 0
+    for name in names:
+        if name.startswith(".spawn-mcp-") and name.endswith(".json"):
+            try:
+                os.remove(os.path.join(BASE_DIR, name))
+                removed += 1
+            except OSError:
+                pass
+    return removed
 
 
 def claude_spawn_settings(workspace: str) -> str:
@@ -1335,6 +1409,7 @@ def build_spawn(
     iterm_window: str = "chat",
     cli: str = "claude",
     caller_session: str | None = None,
+    effort: str | None = None,
 ) -> dict:
     """Build the shell command and AppleScript that start a new agent.
 
@@ -1360,6 +1435,10 @@ def build_spawn(
             raise ValueError("the Cursor CLI (agent or cursor-agent) is not on PATH")
         if permission_mode:
             raise ValueError("--permission-mode is for --cli claude only")
+        if effort:
+            raise ValueError("--effort is for --cli claude only")
+    if effort and effort not in SPAWN_EFFORTS:
+        raise ValueError(f"--effort must be one of {', '.join(SPAWN_EFFORTS)}")
     if not os.path.isdir(workspace):
         raise ValueError(f"workspace {workspace!r} is not a directory")
     role_arg = kind if kind in KIND_ROLES else f"--role {kind}"
@@ -1387,14 +1466,43 @@ def build_spawn(
     if cli == "claude":
         parts = [binary, "-n", name, "--settings", claude_spawn_settings(workspace)]
         if mcp_servers is not None:
-            parts += ["--strict-mcp-config", "--mcp-config", spawn_mcp_config_path(participant)]
+            parts += ["--strict-mcp-config", "--mcp-config", MCP_SUBST]
         if permission_mode:
             parts += ["--permission-mode", permission_mode]
+        if effort:
+            parts += ["--effort", effort]
+        # `--` ends the options: --mcp-config takes several values, so without
+        # it Claude reads the prompt as a second config file and exits (#96).
+        parts.append("--")
     else:
         parts = [binary]
     parts.append(prompt)
-    # `exec` so the tab or window closes when the agent session ends (BC-055).
-    shell = f"cd {shlex.quote(workspace)} && exec " + " ".join(shlex.quote(p) for p in parts)
+    # The tab or window closes when the agent session ends (BC-055). If the
+    # agent fails to start, keep the tab open with its error instead of
+    # closing at once, which also made iTerm's `write text` time out (#96).
+    command = " ".join(shlex.quote(p) for p in parts)
+    if mcp_servers is not None:
+        # The config is built when the tab starts and read through a process
+        # substitution: no file, and no secret in the command text (#98).
+        subst = (
+            f"<({shlex.quote(sys.executable or 'python3')} "
+            f"{shlex.quote(os.path.join(BASE_DIR, 'bridge.py'))} mcp-config "
+            f"--kind {shlex.quote(kind)} --workspace {shlex.quote(workspace)})"
+        )
+        command = command.replace(shlex.quote(MCP_SUBST), subst)
+    # The tab types only a short line that runs a script file. A long line
+    # typed into a fresh login shell was sometimes never run (#99). The script
+    # touches a marker first, so spawn can tell that the shell ran it.
+    script_path = spawn_script_path(participant)
+    marker_path = spawn_marker_path(participant)
+    shell = (
+        "#!/bin/bash\n"
+        f": > {shlex.quote(marker_path)}\n"
+        f"cd {shlex.quote(workspace)} || exit 1\n"
+        f"{command} || "
+        "{ s=$?; echo; echo \"Agent exited with status $s. Press Enter to close.\"; read -r _; }\n"
+    )
+    line = f"bash {shlex.quote(script_path)}; exit"
     window_id = 0
     if terminal == "iterm":
         # BC-054/059: open a tab in the window of the agent that runs spawn
@@ -1433,7 +1541,7 @@ def build_spawn(
             "  end if\n"
             "  tell newSession\n"
             f"    try\n      set name to {_applescript_string(name)}\n    end try\n"
-            f"    write text {_applescript_string(shell)}\n"
+            f"    write text {_applescript_string(line)}\n"
             "  end tell\n"
             '  return (id of targetWindow as text) & " " & (unique id of newSession)\n'
             "end tell"
@@ -1442,34 +1550,43 @@ def build_spawn(
         script = (
             'tell application "Terminal"\n'
             "  activate\n"
-            f"  do script {_applescript_string(shell)}\n"
+            f"  do script {_applescript_string(line)}\n"
             "end tell"
         )
     return {
         "participant": participant, "kind": kind, "name": name, "terminal": terminal,
         "cli": cli, "iterm_window": iterm_window if terminal == "iterm" else None,
-        "reuses_window": bool(window_id), "shell": shell, "applescript": script,
+        "reuses_window": bool(window_id), "shell": shell, "line": line,
+        "script_path": script_path, "marker_path": marker_path, "applescript": script,
         "workspace": workspace,
-        "mcp_config": spawn_mcp_config_path(participant) if mcp_servers is not None else None,
+        "mcp_config": mcp_servers is not None,
     }
 
 
 def run_spawn(plan: dict) -> None:
-    if plan.get("mcp_config"):
-        servers = slim_claude_mcp_servers(plan["kind"], plan["workspace"])
-        if isinstance(servers, dict):
-            write_spawn_mcp_config(plan["participant"], servers)
+    remove_stale_spawn_mcp_files()
+    os.makedirs(spawn_dir(), exist_ok=True)
+    os.chmod(spawn_dir(), 0o700)
+    try:
+        os.remove(plan["marker_path"])
+    except OSError:
+        pass
+    fd = os.open(plan["script_path"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(plan["shell"])
     result = subprocess.run(
         ["osascript", "-e", plan["applescript"]], capture_output=True, text=True, timeout=30
     )
     if result.returncode != 0:
         raise ValueError(f"osascript failed: {(result.stderr or result.stdout).strip()}")
     if plan.get("terminal") != "iterm":
+        wait_for_spawn_start(plan, "")
         return
     window_id, _, session_id = (result.stdout or "").strip().partition(" ")
     if plan.get("iterm_window") == "chat" and window_id.isdigit():
         with open(ITERM_WINDOW_FILE, "w", encoding="utf-8") as fh:
             fh.write(window_id + "\n")
+    wait_for_spawn_start(plan, session_id)
     if session_id:
         remember_iterm_session(plan["participant"], session_id, plan.get("cli") or "claude")
 
@@ -1641,6 +1758,7 @@ def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover:
         workspace,
         terminal=args.terminal,
         permission_mode=args.permission_mode,
+        effort=getattr(args, "effort", None),
         handover=handover,
         iterm_window=args.iterm_window,
         cli=args.cli if args.cli != "auto" else choose_cli(kind)[0],
@@ -1671,7 +1789,7 @@ def cmd_spawn(args: argparse.Namespace) -> int:
     except (ValueError, subprocess.SubprocessError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    print(json.dumps({"spawned": plan["participant"], "shell": plan["shell"]}, indent=2))
+    print(json.dumps({"spawned": plan["participant"], "script": plan["script_path"]}, indent=2))
     return 0
 
 
@@ -1697,13 +1815,18 @@ def cmd_swap(args: argparse.Namespace) -> int:
             args.cli, args.cli_reason = choose_cli(kind)
         self_swap = old == args.sender
         base = os.path.realpath(BASE_DIR)
-        if not self_swap and not args.handover:
+        own_handover = os.path.realpath(os.path.join(base, "artifacts", old, "HANDOVER.md"))
+        # Passing the old agent's own handover file by hand must not skip the
+        # wait: it may still be the copy from when that agent started (#100).
+        names_own = bool(args.handover) and (
+            os.path.realpath(os.path.join(base, args.handover)) == own_handover)
+        if not self_swap and (not args.handover or names_own):
             if not args.now and not args.dry_run:
                 waiting = handover_gate(args.sender, old, agents, "swap")
                 if waiting:
                     print(json.dumps(waiting, indent=2))
                     return 0
-            if handover_state(old, agents)[0] and os.path.isfile(os.path.join(base, "artifacts", old, "HANDOVER.md")):
+            if not args.handover and handover_state(old, agents)[0] and os.path.isfile(own_handover):
                 args.handover = os.path.join("artifacts", old, "HANDOVER.md")
         handover_text = None
         if args.handover:
@@ -1715,6 +1838,9 @@ def cmd_swap(args: argparse.Namespace) -> int:
         new_handover = (
             os.path.join(base, "artifacts", new_id, "HANDOVER.md") if handover_text is not None else None
         )
+        # Same id: clearing would delete the history the successor and the
+        # owner still read under that id, so kick only (#97).
+        keep_messages = args.keep_messages or new_id == old
         steps = []
         if (args.dry_run and not self_swap and not args.handover and not args.now
                 and (entry.get("status") not in GONE_STATUSES)):
@@ -1723,9 +1849,10 @@ def cmd_swap(args: argparse.Namespace) -> int:
             steps.append(f"write {os.path.relpath(new_handover, base)}")
         steps.append(f"spawn {new_id}")
         if not self_swap:
-            steps.append(("kick " if args.keep_messages else "clear ") + old + " (only if the spawn worked)")
+            steps.append(("kick " if keep_messages else "clear ") + old + " (only if the spawn worked)")
             if args.clean:
-                steps.append(f"clean artifacts/{old}")
+                keep_note = " (keeps the new HANDOVER.md)" if new_id == old and new_handover else ""
+                steps.append(f"clean artifacts/{old}{keep_note}")
         if self_swap:
             steps.append(f"then run: bridge.py leave --as {old}")
         plan = _spawn_args(args, new_id, kind, new_handover)
@@ -1749,7 +1876,7 @@ def cmd_swap(args: argparse.Namespace) -> int:
             # With the same id, the new tab is now recorded under `old`; keep
             # it out of the kick so only the old agent's tab is closed.
             new_tab = _take_iterm_session(old) if new_id == old else None
-            if args.keep_messages:
+            if keep_messages:
                 record_message(args.sender, old, "kick",
                                f"Swapping heads: {new_id} takes over from {old}. Stop listening.",
                                details={"swap": True, "new": new_id})
@@ -1763,7 +1890,19 @@ def cmd_swap(args: argparse.Namespace) -> int:
             if args.clean:
                 folder = os.path.join(base, "artifacts", old)
                 if os.path.isdir(folder):
-                    shutil.rmtree(folder)
+                    if new_id == old and new_handover:
+                        # Same id: the folder holds the handover the new agent
+                        # is about to read. Empty everything else (#97).
+                        for name in os.listdir(folder):
+                            path = os.path.join(folder, name)
+                            if os.path.realpath(path) == os.path.realpath(new_handover):
+                                continue
+                            if os.path.isdir(path) and not os.path.islink(path):
+                                shutil.rmtree(path)
+                            else:
+                                os.remove(path)
+                    else:
+                        shutil.rmtree(folder)
         record_message(
             args.sender, "all", "update",
             f"Swapped heads: {plan['name']} ({new_id}) is starting in a new terminal and takes over from {old}.",
@@ -3883,6 +4022,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_path.set_defaults(func=cmd_path)
 
+    p_mcp = sub.add_parser("mcp-config", help=argparse.SUPPRESS)
+    p_mcp.add_argument("--kind", required=True)
+    p_mcp.add_argument("--workspace", required=True)
+    p_mcp.set_defaults(func=cmd_mcp_config)
+
     p_clear = sub.add_parser(
         "clear",
         help="Remove a participant from the sidebar and delete its messages",
@@ -3916,6 +4060,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="auto (default): testers in Cursor, developers in Claude, others balanced; "
                             "claude = Claude Code; cursor = the Cursor CLI agent")
         p.add_argument("--permission-mode", default=None, help="Passed to claude --permission-mode")
+        p.add_argument("--effort", default=None, choices=SPAWN_EFFORTS,
+                       help="Claude only: passed to claude --effort (low, medium, high, xhigh, max)")
         p.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
         p.add_argument("--from", dest="sender", default="orchestrator",
                        help="Who does it: you (any agent in this chat, when the user asks), or user")
