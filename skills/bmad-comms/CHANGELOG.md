@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-28 — #94
+
+- **Date:** 2026-12-28
+- **Tickets:** #94
+- **Files:** `skills/bmad-comms/SKILL.md`, `references/role-*.md`, `references/personas.md`, `scripts/bridge.py`, `scripts/setup_comms.py`, `references/managing-agents.md`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Cut chat-agent startup context without dropping needed tools
+- **Body:** Every agent used to load the whole SKILL.md, including persona tables and every role's rules. Spawn told persona agents to load BMAD skills even when those skills were missing, and join told testers to read TESTER_PROMPT. setup_comms also reported only repo-file tokens, so the 30K warning missed the CLI harness. SKILL.md is now the join core. Each role reads only its own file after joining. Persona skills load only when installed. TESTER_PROMPT and PROTOCOL stay on demand. Claude spawns keep a per-role MCP allow list (`--strict-mcp-config`) and turn the Stripe plugin off. A Claude tester with no Chrome or browser MCP keeps the default MCP set. `startup_load` now says the chat card also includes the CLI harness.
+
 ## 2026-12-28 — #92
 
 - **Date:** 2026-12-28

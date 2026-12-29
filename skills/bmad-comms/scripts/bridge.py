@@ -1226,6 +1226,104 @@ def _applescript_string(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+SKILL_DIR = os.path.expanduser("~/.agents/skills/bmad-comms")
+ROLE_MCP_ALLOW = {
+    "tester": ("chrome", "browser"),
+    "orchestrator": ("github",),
+    "dev": ("github",),
+    "sys-admin": ("github", "netlify", "firebase", "cloudflare"),
+}
+
+
+def skill_reference(name: str) -> str:
+    return os.path.join(SKILL_DIR, "references", name)
+
+
+def bmad_persona_skill_installed(workspace: str, kind: str) -> bool:
+    skill = f"bmad-agent-{kind}"
+    candidates = (
+        os.path.join(workspace, ".agents", "skills", skill, "SKILL.md"),
+        os.path.join(workspace, ".claude", "skills", skill, "SKILL.md"),
+        os.path.expanduser(f"~/.agents/skills/{skill}/SKILL.md"),
+        os.path.expanduser(f"~/.claude/skills/{skill}/SKILL.md"),
+    )
+    return any(os.path.isfile(path) for path in candidates)
+
+
+def _read_json_file(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def collect_claude_mcp_servers(workspace: str) -> dict:
+    """MCP server configs from the owner's Claude files. Values can hold secrets."""
+    servers: dict = {}
+    data = _read_json_file(os.path.expanduser("~/.claude.json"))
+    user = data.get("mcpServers")
+    if isinstance(user, dict):
+        servers.update(user)
+    workspace = os.path.realpath(workspace)
+    for project, info in (data.get("projects") or {}).items():
+        if not isinstance(info, dict):
+            continue
+        real = os.path.realpath(os.path.expanduser(str(project)))
+        if real != workspace and not workspace.startswith(real + os.sep):
+            continue
+        extra = info.get("mcpServers")
+        if isinstance(extra, dict):
+            servers.update(extra)
+    return servers
+
+
+def spawn_mcp_config_path(participant: str) -> str:
+    return os.path.join(BASE_DIR, f".spawn-mcp-{participant}.json")
+
+
+def slim_claude_mcp_servers(kind: str, workspace: str) -> dict | None:
+    """Allowed MCP servers for a Claude spawn, or None to leave the default set."""
+    allow = ROLE_MCP_ALLOW.get(kind)
+    if not allow:
+        return None
+    kept = {
+        name: cfg
+        for name, cfg in collect_claude_mcp_servers(workspace).items()
+        if any(token in name.lower() for token in allow)
+    }
+    if kind == "tester" and not kept:
+        return None
+    return kept
+
+
+def write_spawn_mcp_config(participant: str, servers: dict) -> str:
+    path = spawn_mcp_config_path(participant)
+    payload = json.dumps({"mcpServers": servers}, indent=2) + "\n"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(payload)
+    os.chmod(path, 0o600)
+    return path
+
+
+def claude_spawn_settings(workspace: str) -> str:
+    data = json.loads(claude_status_settings(workspace))
+    plugins: dict = {}
+    for path in (
+        os.path.expanduser("~/.claude/settings.json"),
+        os.path.join(workspace, ".claude", "settings.json"),
+        os.path.join(workspace, ".claude", "settings.local.json"),
+    ):
+        extra = _read_json_file(path).get("enabledPlugins")
+        if isinstance(extra, dict):
+            plugins.update(extra)
+    plugins["stripe@claude-plugins-official"] = False
+    data["enabledPlugins"] = plugins
+    return json.dumps(data)
+
+
 def build_spawn(
     kind: str,
     participant: str,
@@ -1273,15 +1371,23 @@ def build_spawn(
     else:
         # The Cursor CLI has the skill but not the /bmad-comms command.
         prompt = f"Use the bmad-comms skill to join this chat with these arguments: {skill_args}."
+    if kind in KIND_ROLES:
+        prompt += f" After joining, read {skill_reference(f'role-{kind}.md')}."
     if kind in BMAD_PERSONA_KINDS:
-        prompt += f" After joining, load the bmad-agent-{kind} skill and work as that BMAD persona."
+        if bmad_persona_skill_installed(workspace, kind):
+            prompt += f" After joining, load the bmad-agent-{kind} skill and work as that BMAD persona."
+        else:
+            prompt += " This project has no BMAD persona skill installed; the persona is a name only."
     if handover:
         prompt += (
             f" After joining, read the handover at {handover} and continue that work."
             " It replaces the agent that worked before you."
         )
+    mcp_servers = slim_claude_mcp_servers(kind, workspace) if cli == "claude" else None
     if cli == "claude":
-        parts = [binary, "-n", name, "--settings", claude_status_settings(workspace)]
+        parts = [binary, "-n", name, "--settings", claude_spawn_settings(workspace)]
+        if mcp_servers is not None:
+            parts += ["--strict-mcp-config", "--mcp-config", spawn_mcp_config_path(participant)]
         if permission_mode:
             parts += ["--permission-mode", permission_mode]
     else:
@@ -1343,10 +1449,16 @@ def build_spawn(
         "participant": participant, "kind": kind, "name": name, "terminal": terminal,
         "cli": cli, "iterm_window": iterm_window if terminal == "iterm" else None,
         "reuses_window": bool(window_id), "shell": shell, "applescript": script,
+        "workspace": workspace,
+        "mcp_config": spawn_mcp_config_path(participant) if mcp_servers is not None else None,
     }
 
 
 def run_spawn(plan: dict) -> None:
+    if plan.get("mcp_config"):
+        servers = slim_claude_mcp_servers(plan["kind"], plan["workspace"])
+        if isinstance(servers, dict):
+            write_spawn_mcp_config(plan["participant"], servers)
     result = subprocess.run(
         ["osascript", "-e", plan["applescript"]], capture_output=True, text=True, timeout=30
     )

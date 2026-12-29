@@ -583,7 +583,7 @@ def print_startup_load(workspace: str, skill_dir: str) -> None:
     except OSError:
         return
     print(f"startup_load=cursor ~{totals['cursor'] // 1000}K tokens, claude ~{totals['claude'] // 1000}K tokens "
-          "(loaded into every agent before the chat)")
+          "(repo and skill files only; the chat card also includes the CLI harness)")
     top = "; ".join(f"~{t // 1000}K {label} ({tools})" for t, label, tools in rows[:5] if t >= 1000)
     if top:
         print(f"startup_load_top={top}")

@@ -24,7 +24,7 @@ Read this when you start, kick, clear or replace an agent. The orchestrator does
 
 For a big planning or design task (see SKILL.md **BMAD personas**), the orchestrator spawns the persona as its own agent and removes it when the task is done:
 
-1. Spawn with the persona's kind, which names its BMAD skill: `bridge.py spawn architect-12 --kind architect --name "Winston (architect, epic 12)" --from orchestrator`. Kinds: `analyst` (Mary), `pm` (John), `ux-designer` (Sally), `architect` (Winston), `po` (Sofia), `dev` (Amelia). For these kinds the first prompt also tells the agent to load `bmad-agent-<kind>`.
+1. Spawn with the persona's kind, which names its BMAD skill: `bridge.py spawn architect-12 --kind architect --name "Winston (architect, epic 12)" --from orchestrator`. Kinds: `analyst` (Mary), `pm` (John), `ux-designer` (Sally), `architect` (Winston), `po` (Sofia), `dev` (Amelia). For these kinds the first prompt tells the agent to load `bmad-agent-<kind>` only when that skill is installed.
 2. When it joins, send it the task as an `instruction`, with where to save its output.
 3. When the task or epic is done, run `bridge.py kick <id> --from orchestrator --reason "Epic 12 design done"`. It asks the persona for its handover first; run it again after the persona replies. Its messages stay in the chat.
 
