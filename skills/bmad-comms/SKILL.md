@@ -17,28 +17,18 @@ Roles (the card in the chat shows the name on top and the role underneath):
 
 ## BMAD personas
 
-The orchestrator and Amelia follow the BMAD skills installed in the project (`bmad-agent-*`, plus `bmad` for routing and when to bring in a specialist). This skill does not restate them.
+The orchestrator and Amelia follow installed BMAD skills (`bmad-agent-*`). If those skills are missing, the personas are names only; say so once and continue. Code is always Amelia's. The persona table, hat renaming, and spawn rules are in `references/personas.md`. Read that file only when wearing a hat or spawning a persona.
 
-| Persona | Hat | BMAD skill | Role id when spawned |
-| --- | --- | --- | --- |
-| Mary | business analyst | `bmad-agent-analyst` | `analyst-<task>` |
-| John | product manager | `bmad-agent-pm` | `pm-<task>` |
-| Sally | UX designer | `bmad-agent-ux-designer` | `ux-designer-<task>` |
-| Winston | architect | `bmad-agent-architect` | `architect-<task>` |
-| Sofia | product owner | `bmad-agent-po` | `po-<task>` |
-| Amelia | developer | `bmad-agent-dev` | `dev-<story>` (always her own agent) |
+**Keep your context small.** Read this file to join, then only your role file:
+- `references/role-orchestrator.md`, `references/role-dev.md`, `references/role-tester.md`, or `references/role-sys-admin.md`
+- A custom role follows the role implied by its invocation and messages.
 
-- **Small task: wear the hat.** The orchestrator renames its card, e.g. `bridge.py rename orchestrator --name "Sofia (product owner)"`, loads that persona's BMAD skill and follows it. When done it renames back to `Orchestrator`. The rename updates the card and logs a one-line notice that wakes no agent.
-- **Big task: spawn the persona.** When the work would fill the orchestrator's context or span a whole epic (an epic's architecture, a full PRD, a UX spec), or BMAD says it needs its own agent, the orchestrator spawns that persona, e.g. `bridge.py spawn architect-12 --kind architect --name "Winston (architect, epic 12)" --from orchestrator` (see `references/managing-agents.md`). When the task or epic is done, it asks for a handover and kicks the agent.
-- **A spawned persona** loads its BMAD skill right after joining (`bmad-agent-<kind>`) and works only on its task.
-- **Code is always Amelia's.** No persona, and never the orchestrator, writes story code. Amelia follows `bmad-agent-dev` for how to build, review and accept a story.
-- If the project has no BMAD skills installed, the personas are names only; say so once and continue.
-
-**Keep your context small.** Read only this file to join. The files under `references/` are read only when the task needs them:
+Read these only when the task needs them:
+- `references/personas.md`: BMAD hats and spawned personas.
 - `references/managing-agents.md`: spawn, kick, clear, swap heads (orchestrator, or anyone asked to do these).
 - `references/maintaining.md`: changing this skill, tickets (GitHub issues) and builds, install, chat page source (sys-admin).
 - `references/remote-access.md`: opening the chats on a phone via Tailscale (through the hub).
-- `<BRIDGE_DIR>/PROTOCOL.md`: full bridge and CLI reference. Look things up in it; do not read it whole.
+- `<BRIDGE_DIR>/PROTOCOL.md` and `<BRIDGE_DIR>/TESTER_PROMPT.md`: look things up when needed. Do not read them whole at join.
 
 ## Arguments
 
@@ -68,14 +58,14 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
    ```bash
    python3 ~/.agents/skills/bmad-comms/scripts/setup_comms.py --bridge-dir "<BRIDGE_DIR>" --workspace "<WORKSPACE>" --session "<SESSION>"
    ```
-   It prints `server_url=`, `hub_url=` (one page listing every chat, with a switcher; `hub_chat_url=` is this chat on it), `state_existed=`, `artifacts_dir=`, `open_tickets=` and `startup_load=` (estimated tokens Cursor and Claude load into every agent before the chat, largest files in `startup_load_top=`). If it prints `startup_load_warning=`, tell the owner which large files could load on demand instead. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
+   It prints `server_url=`, `hub_url=` (one page listing every chat, with a switcher; `hub_chat_url=` is this chat on it), `state_existed=`, `artifacts_dir=`, `open_tickets=` and `startup_load=` (estimated tokens from repo and skill files only; the chat card also includes the CLI harness). Largest files are in `startup_load_top=`. If it prints `startup_load_warning=`, tell the owner which large files could load on demand instead. On first creation (`state_existed=0`) open the folder (`open "<BRIDGE_DIR>"`) and the chat URL.
 4. **Open tickets:** if `open_tickets` is not `none` and `--build` was not given, tell the user the ids and titles and ask whether to implement any. They are GitHub issues on the skill repo; `open_tickets` already lists them. With `--build`, follow `references/maintaining.md`.
 5. **Join and announce:**
    ```bash
    python3 "<BRIDGE_DIR>/bridge.py" join --as "<ROLE_OR_ID>" --name "<NAME>" --workspace "<WORKSPACE>" --status listening [--kind <kind>]
    ```
    It prints `seq=<N> ...`; keep that seq. Then it prints the team memory (`memory=`): the owner's standing rules and the team's decisions for this workspace. Follow them; they apply on top of this file.
-6. **Orient briefly:** `bridge.py log` (last 10 messages, one line each) and `bridge.py read` (participants and the latest message). If you are handed over work, read the handover file. Tell the user in a few lines: role, bridge dir, chat URL, join seq, who is here. If the user is setting up a Cursor tester, show `<BRIDGE_DIR>/TESTER_PROMPT.md` in a copyable code block.
+6. **Orient briefly:** read your role file under `references/`. Then `bridge.py log` (last 10 messages, one line each) and `bridge.py read` (participants and the latest message). If you are handed over work, read the handover file. Tell the user in a few lines: role, bridge dir, chat URL, join seq, who is here. Do not read `TESTER_PROMPT.md` or `PROTOCOL.md` at join.
 7. **Listen** in a background shell, then go idle until it returns:
    ```bash
    python3 "<BRIDGE_DIR>/bridge.py" wait --as "<ROLE>" --since <seq> --timeout 86400
@@ -119,13 +109,13 @@ BMAD keeps the project's memory (stories, plans, `.memlog.md`). The team's own m
 
 ## Role rules
 
-- **orchestrator:** two jobs. (1) Orchestrate: assign and receive work and keep scope aligned; keep the UI dev server and any companion server it talks to running (ports, health, restarts) and tell the tester and Amelia before restarting during tests; spawn, swap and remove agents (read `references/managing-agents.md` when you do); only you open or merge pull requests, and you commit and push when the human asks. (2) Wear BMAD hats or spawn personas for planning and design work, as in **BMAD personas**. Never write story code. Do not relay or echo other agents' reports: the human sees every message. When assigning work that writes files, tell the agent to save them under `<BRIDGE_DIR>/artifacts/<role>/`. When assigning tester work, repeat the Chrome-tab rule. Keep agents fresh by swapping heads unless the owner said `swap heads off`.
-- **dev (Amelia):** always her own agent, one per story. Build the story the BMAD way (`bmad-agent-dev`), within the agreed scope, and report changed files and results. Commit story work when the human asks; never push, open or merge PRs.
-- **spawned personas:** load your BMAD skill, do only your task, report the result, and write a handover before you are removed.
+Read your role file after joining. Shared limits:
+- **orchestrator:** coordinates the team and never writes story code. Only the orchestrator opens or merges pull requests.
+- **dev (Amelia):** always her own agent, one per story. Never push, open or merge PRs.
+- **spawned personas:** do only the assigned task, and write a handover before removal. Load `bmad-agent-<kind>` only when that skill is installed.
+- **tester:** browser QA on dev or stage only. Never edit code. Use a real Chrome tab, never the Cursor IDE browser. Record the chat tab at join and never navigate it.
+- **sys-admin:** skill, chat page, servers, and environment. No story code unless the user asks.
 - Long-running agents put `details.context` (`low`/`medium`/`high`) in `fix_done`, `passed` and `session_done`.
-- **tester:** drive the browser on dev or stage only; never edit code, commit or push; one bug per `fix_requested` with exact repro and evidence; retest before `passed`. A Cursor IDE tester uses a real Chrome tab through Chrome MCP, never the Cursor IDE browser; a Claude tester uses a Chrome tab. Record the `comms.html` chat tab at join and never navigate it; open every external site in a new tab; if the chat tab gets displaced, reopen the chat URL in a new tab.
-- **sys-admin:** maintain the skill and scripts, the chat page, local bridge servers, command links and environment tooling. Read `references/maintaining.md` before changing the skill. Update the skill source and the live bridge copies, and report what changed. No story code unless the user asks.
-- **custom roles:** follow the role implied by your invocation and messages.
 
 Any agent may spawn, kick or clear an agent when the user or the orchestrator asks (see `references/managing-agents.md`). `kick` and `swap` first ask the agent for its handover and stop until it replies; rerun them then. Never ask a stuck agent to leave; kick it with `--now`. To free a whole chat's memory, the user, orchestrator or sys-admin runs that chat's `bridge.py stop-chat --from <id>`; it asks for handovers the same way.
 

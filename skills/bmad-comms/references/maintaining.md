@@ -24,7 +24,7 @@ Use `-g` so the skill lands in `~/.agents/skills/` for every project. After inst
 ## Skill layout
 
 - `SKILL.md`: what every agent needs to join and talk. Keep it short: every agent loads all of it.
-- `references/`: read only when needed. `managing-agents.md` (spawn, kick, clear, swap heads), `remote-access.md` (phone access), this file, and the `PROTOCOL.template.md` and `TESTER_PROMPT.template.md` that setup renders into each bridge.
+- `references/`: read only when needed. After join, each agent reads only its role file (`role-orchestrator.md`, `role-dev.md`, `role-tester.md`, `role-sys-admin.md`). `personas.md` is for hats and spawned personas. `managing-agents.md` (spawn, kick, clear, swap heads), `remote-access.md` (phone access), this file, and the `PROTOCOL.template.md` and `TESTER_PROMPT.template.md` that setup renders into each bridge. Claude spawns use `--strict-mcp-config` with a per-role allow list written to `<BRIDGE_DIR>/.spawn-mcp-<id>.json` (mode 0600; it can hold MCP secrets, so never print it). A Claude tester with no Chrome or browser MCP keeps the default MCP set. Spawn settings turn the Stripe plugin off.
 - `commands/bmad-comms.md`: the Claude slash command, a short pointer to SKILL.md.
 - `CHANGELOG.md`: what landed. Tickets are GitHub issues; `SUGGESTIONS.md` is retired.
 - `scripts/`: `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, `hub.py` (the hub, BC-083), and `comms/` (chat page and hub page source).
