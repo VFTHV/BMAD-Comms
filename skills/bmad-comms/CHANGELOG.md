@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-28 — #92
+
+- **Date:** 2026-12-28
+- **Tickets:** #92
+- **Files:** `skills/bmad-comms/scripts/setup_comms.py`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Hub dropdown lists every chat folder
+- **Body:** Discovery and the hub used to treat a folder as a chat only when its name contained "comms". A live chat in `~/.bmad-comms` with another name was missing from the dropdown, and the hub path for that folder returned 404. A folder is now a chat when it has `state.json` and `bridge.py`, whatever its name. `hub`, `memory`, and `archive` are skipped.
+
 ## 2026-12-28 — #90
 
 - **Date:** 2026-12-28
