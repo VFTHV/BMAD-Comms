@@ -383,9 +383,13 @@ PERSISTENT_ROOT = os.path.abspath(os.path.expanduser(
     os.environ.get("BMAD_COMMS_HOME") or os.path.join("~", ".bmad-comms")))
 
 
+# Not chats: the hub's own files, team memory, and archived copies.
+RESERVED_CHAT_ROOT_NAMES = frozenset({"hub", "memory", "archive"})
+
+
 def iter_bridge_dirs(roots: list[str] | tuple[str, ...] | None = None) -> list[str]:
-    """Chat folders: a folder whose name holds "comms" and that has state.json,
-    directly in /tmp or ~/.bmad-comms (or the given roots)."""
+    """Chat folders: any directory with state.json and bridge.py, directly in
+    /tmp or ~/.bmad-comms (or the given roots). The folder name does not matter."""
     found: list[str] = []
     for root in roots or ("/tmp", PERSISTENT_ROOT):
         try:
@@ -393,10 +397,14 @@ def iter_bridge_dirs(roots: list[str] | tuple[str, ...] | None = None) -> list[s
         except OSError:
             continue
         for name in names:
-            if "comms" not in name.lower():
+            if name.startswith(".") or name in RESERVED_CHAT_ROOT_NAMES:
                 continue
             path = os.path.join(root, name)
-            if os.path.isdir(path) and os.path.exists(os.path.join(path, "state.json")):
+            if (
+                os.path.isdir(path)
+                and os.path.isfile(os.path.join(path, "state.json"))
+                and os.path.isfile(os.path.join(path, "bridge.py"))
+            ):
                 found.append(path)
     return found
 
