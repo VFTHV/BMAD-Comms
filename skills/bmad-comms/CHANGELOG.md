@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-28 — #90
+
+- **Date:** 2026-12-28
+- **Tickets:** #90
+- **Files:** `README.md`, `.github/logo.png`, `CHANGELOG.md`
+- **Title:** The GitHub README follows the landing page
+- **Body:** The repo README now opens with the same landing as https://bmad-comms.netlify.app/: headline, install command, screenshots, team, features, hub, phone and requirements. It links to the website; the site still links to GitHub. GitHub cannot load the site's CSS or fonts, so the match is copy and screenshots. Maintainer notes stay below that landing.
+
 ## 2026-12-28 — #88
 
 - **Date:** 2026-12-28
