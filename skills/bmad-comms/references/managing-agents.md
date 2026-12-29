@@ -52,3 +52,19 @@ Default boundaries: swap Amelia (dev) between stories, or mid-story when she rep
 **Swapping the orchestrator itself:** write your own handover (including the swap-heads setting, open PRs, who is doing what, and the owner's pending decisions) to `artifacts/orchestrator/HANDOVER.md`, run `bridge.py swap orchestrator --from orchestrator --handover artifacts/orchestrator/HANDOVER.md --workspace <worktree>`, then immediately run `bridge.py leave --as orchestrator` and stop listening. The successor joins as `orchestrator`.
 
 Use a new participant id per task (`dev-7.3`) so the sidebar shows which Amelia did what.
+
+## Worktrees (#106)
+
+A chat never switches branches in the owner's main checkout, because another chat may be using it. The orchestrator (or whoever starts the work) gives the chat its own git worktree with `bridge.py worktree add --repo <path-to-the-repo>`. Three modes, the owner chooses:
+
+- **`--mode chat` (default):** `<bridge>/worktrees/<repo>/`, on a new branch `chat/<this chat's folder name>` (or `--branch <name>`), cut from the remote's default branch after a `git fetch`. Pass `--base origin/stage` when work flows to another branch.
+- **`--mode local`:** no worktree; the chat works in the owner's checkout as it is. Use only when the owner says so.
+- **`--mode container --container <folder> --branch <name>`:** the owner keeps the main checkout and one folder per branch side by side in one folder. The worktree goes next to them, named after the branch (`--name` to change it).
+
+What it does and what you do next:
+- Copies the gitignored `.env*` files from the main checkout. It prints their names, never their contents.
+- Dependencies are not copied: run the install in the worktree (for example `npm ci`). Give its dev server a port no other chat uses.
+- A new variable added to a worktree env file must also exist in the main checkout's: run `bridge.py worktree env-sync <path>`. It appends only missing variables there, never changes existing ones, and prints names only.
+- Start Amelia with `--workspace <worktree path>` (`spawn`, `swap`). Other agents stay in their own folders and open files in the worktree only when the task needs them.
+- `worktree list` shows this chat's worktrees; `worktree remove <path|name>` removes one (it refuses with uncommitted changes unless `--force`, and keeps the branch).
+- `stop-chat` deletes `node_modules` in this chat's registered worktrees (skipped while a server still runs from one). Nothing else is deleted.

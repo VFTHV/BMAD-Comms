@@ -9,7 +9,8 @@
   /* iOS zooms into any field under 16px and stays zoomed; keep them all at 16px. */
   input, select, textarea, .to-trigger { font-size: 16px; }
   #messages { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-  .msg { max-width: 100%; min-width: 0; }
+  /* #337: bubbles stop at 90% so yours sit on the right and the others on the left. */
+  .msg { max-width: 90%; min-width: 0; }
   .msg pre { max-width: 100%; overflow-x: auto; }
   header {
     flex-wrap: nowrap;
@@ -79,6 +80,7 @@
   .sidebar-head { margin: 0 0 10px 2px; }
   .sidebar-hint { display: none; }
   #agents .agent { margin-bottom: 8px; min-width: 0; }
+  .to-me-toggle { min-height: 44px; }
   #agentMenu { z-index: 90; }
 
   .chat { height: 100%; }
@@ -92,7 +94,10 @@
     /* To | Type on top, the buttons on their own row, then a full-width
        text box with the send button. */
     grid-template-columns: auto auto minmax(0, 1fr) 84px 40px;
-    grid-template-rows: auto auto auto auto auto auto;
+    /* #322: min-content keeps a row from shrinking below its item when the
+       composer hits its max-height; before, the settings panel kept its height,
+       overflowed upward and covered the To / buttons rows until a rotation. */
+    grid-template-rows: repeat(7, minmax(min-content, auto));
     align-items: end;
     gap: 6px 6px;
     height: auto !important;
@@ -106,14 +111,16 @@
   .to-trigger { width: 100%; max-width: none; min-width: 0; padding: 6px 10px; }
   .to-trigger .to-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #statusSelect { grid-column: 4 / 6; grid-row: 1; min-width: 0; width: 100%; }
-  .settings-panel { grid-column: 1 / -1; grid-row: 3; max-height: 50dvh; overflow-y: auto; font-size: 14px; }
+  .settings-panel { grid-column: 1 / -1; grid-row: 3; max-height: max(160px, min(50dvh, calc(70dvh - 260px))); overflow-y: auto; font-size: 14px; }
   .settings-panel input[type="text"] { font-size: 16px; }
-  .pending-attachments { grid-column: 1 / -1; grid-row: 4; }
+  .failed-recordings { grid-column: 1 / -1; grid-row: 4; }
+  .failed-actions button { min-height: 36px; font-size: 13px; padding: 4px 12px; }
+  .pending-attachments { grid-column: 1 / -1; grid-row: 5; }
   .attach-button { grid-column: 1; grid-row: 2; }
   .record-card { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
   #messageInput {
     grid-column: 1 / 5;
-    grid-row: 5;
+    grid-row: 6;
     min-height: 40px;
     max-height: 140px;
     height: 40px;
@@ -125,7 +132,7 @@
   }
   .send {
     grid-column: 5;
-    grid-row: 5;
+    grid-row: 6;
     width: 40px;
     height: 40px;
     padding: 0;
@@ -145,9 +152,8 @@
             mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z'/%3E%3C/svg%3E") center / contain no-repeat;
   }
   .send-hint { display: none; }
-  #errorText { grid-column: 1 / -1; grid-row: 6; }
+  #errorText { grid-column: 1 / -1; grid-row: 7; }
   #errorText:empty { display: none; }
   button.icon-button { width: 36px; height: 36px; }
   .record-card { padding: 0; gap: 4px; border: 0; background: transparent; }
-  .jump-latest { bottom: 8px; }
 }

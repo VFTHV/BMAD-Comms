@@ -4,8 +4,16 @@
     <button type="button" class="clear-filter" id="clearFilterButton" title="Clear participant filter" hidden>Show all</button>
     <button type="button" class="drawer-close" id="drawerClose" aria-label="Close participants">Done</button>
   </div>
+  <button type="button" class="to-me-toggle" id="toMeToggle" role="switch" aria-checked="false" title="Show only messages that name you as a recipient">
+    <span class="to-me-text">
+      <span class="to-me-title">Messages to me</span>
+      <span class="to-me-sub">you are a recipient</span>
+    </span>
+    <span class="to-me-count" id="toMeCount" aria-label="messages to you">0</span>
+    <span class="to-me-switch" aria-hidden="true"></span>
+  </button>
   <div id="agents"></div>
-  <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working (with what it's doing, if the agent said), grey = offline.</div>
+  <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Turn on Messages to me to see only what is sent to you. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working (with what it's doing, if the agent said), grey = offline.</div>
 </aside>
 <div class="split-handle" id="sidebarHandle" title="Drag to resize participants"></div>
 <div id="agentMenu" hidden>

@@ -2111,10 +2111,10 @@ def chat_folders() -> list[str]:
     return roots
 
 
-def servers_in_chat(skip: set[int]) -> list[dict]:
+def servers_in_chat(skip: set[int], roots: list[str] | None = None) -> list[dict]:
     """Processes listening on TCP whose working folder is inside this chat's
-    folders. Other chats' servers, the hub, agent CLIs and apps are never
-    included."""
+    folders (or inside `roots`, when given). Other chats' servers, the hub,
+    agent CLIs and apps are never included."""
     ports: dict[int, list[int]] = {}
     for pid, name in _lsof_fields(["-nP", "-iTCP", "-sTCP:LISTEN"]):
         port = name.rsplit(":", 1)[-1]
@@ -2125,7 +2125,7 @@ def servers_in_chat(skip: set[int]) -> list[dict]:
         return []
     cwds = dict(_lsof_fields(["-a", "-p", ",".join(map(str, candidates)), "-d", "cwd"]))
     info = _ps_info(candidates)
-    roots = chat_folders()
+    roots = roots if roots is not None else chat_folders()
     found = []
     for pid in candidates:
         cwd, proc = cwds.get(pid), info.get(pid)
@@ -2342,6 +2342,8 @@ def cmd_stop_chat(args: argparse.Namespace) -> int:
             stopped.append(proc)
         else:
             kept.append({**proc, "error": "could not stop it"})
+    # (3b) node_modules of this chat's worktrees (#106)
+    worktree_cleanup = clean_worktree_modules(skip)
     # (4) mark the chat stopped
     ts = now_iso()
     with BridgeLock():
@@ -2361,6 +2363,7 @@ def cmd_stop_chat(args: argparse.Namespace) -> int:
         "agent_memory_mb": memory,
         "servers_stopped": stopped,
         "servers_left_running": kept,
+        "worktrees_cleaned": worktree_cleanup,
         "chat_server": own,
         "freed_mb": round(freed, 1),
         "reopen": f"python3 <skill>/scripts/setup_comms.py --bridge-dir {BASE_DIR} --workspace {bridge_workspace() or '<workspace>'} --session {state.get('session') or '<session>'}",
@@ -2823,6 +2826,298 @@ def _memory_workspace() -> str:
     if not workspace or not os.path.isdir(workspace):
         raise ValueError("this chat has no workspace on record; rerun setup_comms.py with --workspace")
     return workspace
+
+
+# Secrets to hand to the owner (#105). A message carries only {{secret:<name>}};
+# the value lives here, in a 0600 file that is never logged, archived or served
+# as a file. The chat page asks for the values of names it shows, and the
+# message's Copy button puts the real value on the clipboard.
+SECRETS_FILE = os.path.join(BASE_DIR, ".secrets.json")
+SECRET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$")
+MAX_SECRET_CHARS = 4096
+
+
+def read_secrets() -> dict:
+    data = _read_json(SECRETS_FILE)
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def write_secrets(data: dict) -> None:
+    tmp = f"{SECRETS_FILE}.tmp.{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, SECRETS_FILE)
+    os.chmod(SECRETS_FILE, 0o600)
+
+
+def cmd_secret(args: argparse.Namespace) -> int:
+    """Save a value for the owner without putting it in the chat (#105)."""
+    try:
+        if args.action == "list":
+            for name in sorted(read_secrets()):
+                print(name)
+            return 0
+        name = args.name or ""
+        if not SECRET_NAME_RE.match(name):
+            raise ValueError("give a name of letters, digits, dot, dash or underscore (up to 60), e.g. stage-staff-login")
+        if args.action == "rm":
+            with BridgeLock():
+                data = read_secrets()
+                if name not in data:
+                    raise ValueError(f"no secret named {name!r}")
+                del data[name]
+                write_secrets(data)
+            print(f"removed={name}")
+            return 0
+        # set: the value comes from stdin so it never shows in a process list.
+        if sys.stdin.isatty():
+            import getpass
+            value = getpass.getpass(f"Value for {name} (hidden): ")
+        else:
+            value = sys.stdin.read()
+        value = value.rstrip("\r\n")
+        if not value:
+            raise ValueError("no value on stdin, e.g.: printf %s 'the value' | bridge.py secret set " + name)
+        if len(value) > MAX_SECRET_CHARS:
+            raise ValueError(f"the value is longer than {MAX_SECRET_CHARS} characters")
+        with BridgeLock():
+            data = read_secrets()
+            data[name] = value
+            write_secrets(data)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(f"saved={name}  Write {{{{secret:{name}}}}} in your message; the page shows stars and Copy copies the value.")
+    return 0
+
+
+# #106: a git worktree per chat, so a chat never switches branches in the
+# owner's main checkout. Registered in <bridge>/.worktrees.json.
+WORKTREES_FILE = os.path.join(BASE_DIR, ".worktrees.json")
+WORKTREE_MODES = ("chat", "local", "container")
+
+
+def _git(cwd: str, *git_args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", cwd, *git_args], capture_output=True, text=True, timeout=timeout)
+
+
+def read_worktrees() -> list[dict]:
+    try:
+        with open(WORKTREES_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    return [e for e in data if isinstance(e, dict) and e.get("path")] if isinstance(data, list) else []
+
+
+def write_worktrees(entries: list[dict]) -> None:
+    tmp = WORKTREES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(entries, fh, indent=2)
+    os.replace(tmp, WORKTREES_FILE)
+
+
+def main_checkout(path: str) -> str:
+    """The repository's main checkout, even when `path` is itself a worktree."""
+    path = os.path.realpath(os.path.expanduser(path))
+    top = _git(path, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        raise ValueError(f"{path} is not inside a git repository")
+    common = _git(path, "rev-parse", "--git-common-dir")
+    if common.returncode == 0:
+        git_dir = os.path.realpath(os.path.join(path, common.stdout.strip()))
+        if os.path.basename(git_dir) == ".git":
+            return os.path.dirname(git_dir)
+    return os.path.realpath(top.stdout.strip())
+
+
+def worktree_base(main: str, requested: str | None) -> str:
+    """The ref a new branch starts from: --base, else the remote's default branch."""
+    if requested:
+        return requested
+    _git(main, "fetch", "--quiet", "origin", timeout=90)   # offline is fine; use what we have
+    head = _git(main, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    if head.returncode == 0 and head.stdout.strip():
+        return head.stdout.strip()
+    for ref in ("origin/main", "origin/master", "main", "master"):
+        if _git(main, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
+            return ref
+    raise ValueError("could not find the default branch; pass --base <ref>")
+
+
+def ignored_env_files(root: str) -> list[str]:
+    """Gitignored env files (.env, .env.local, ...) in `root`, relative paths,
+    at most three folders deep. Ignored folders such as node_modules are not
+    listed or entered."""
+    out = _git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+    if out.returncode != 0:
+        return []
+    found = []
+    for rel in out.stdout.split("\0"):
+        if not rel or rel.endswith("/"):
+            continue
+        if os.path.basename(rel).startswith(".env") and rel.count("/") <= 3:
+            found.append(rel)
+    return sorted(found)
+
+
+def copy_env_files(main: str, dest: str) -> list[str]:
+    copied = []
+    for rel in ignored_env_files(main):
+        target = os.path.join(dest, rel)
+        if os.path.exists(target):
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(os.path.join(main, rel), target)
+        copied.append(rel)
+    return copied
+
+
+def _env_keys(text: str) -> dict[str, str]:
+    keys: dict[str, str] = {}
+    for line in text.splitlines():
+        m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+        if m:
+            keys.setdefault(m.group(1), line)
+    return keys
+
+
+def sync_env_to_main(main: str, wt: str) -> dict[str, list[str]]:
+    """Variables that exist in the worktree's env files but not in the main
+    checkout's copy are appended there (names returned; values never printed).
+    Existing keys in the main checkout are never changed."""
+    added: dict[str, list[str]] = {}
+    for rel in ignored_env_files(wt):
+        with open(os.path.join(wt, rel), encoding="utf-8", errors="replace") as fh:
+            theirs = _env_keys(fh.read())
+        target = os.path.join(main, rel)
+        mine = {}
+        if os.path.exists(target):
+            with open(target, encoding="utf-8", errors="replace") as fh:
+                existing = fh.read()
+            mine = _env_keys(existing)
+        else:
+            existing = ""
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+        missing = [line for key, line in theirs.items() if key not in mine]
+        if not missing:
+            continue
+        with open(target, "a", encoding="utf-8") as fh:
+            if existing and not existing.endswith("\n"):
+                fh.write("\n")
+            fh.write("\n".join(missing) + "\n")
+        added[rel] = [m.split("=", 1)[0].replace("export", "").strip() for m in missing]
+    return added
+
+
+def _find_worktree(entries: list[dict], target: str) -> dict:
+    wanted = os.path.realpath(os.path.expanduser(target))
+    hits = [e for e in entries if os.path.realpath(e["path"]) == wanted or os.path.basename(e["path"]) == target]
+    if not hits:
+        raise ValueError(f"no registered worktree {target!r}; run: bridge.py worktree list")
+    if len(hits) > 1:
+        raise ValueError(f"{target!r} matches several worktrees; give the full path")
+    return hits[0]
+
+
+def cmd_worktree(args: argparse.Namespace) -> int:
+    """Create, list, remove or env-sync this chat's git worktrees (#106)."""
+    try:
+        entries = read_worktrees()
+        if args.action == "list":
+            if not entries:
+                print("no worktrees registered for this chat")
+            for e in entries:
+                print(f"{e['path']}  branch={e.get('branch')}  mode={e.get('mode')}  repo={e.get('repo')}"
+                      f"  {'ok' if os.path.isdir(e['path']) else 'MISSING'}")
+            return 0
+        if args.action in ("remove", "env-sync"):
+            if not args.target:
+                raise ValueError(f"give the worktree path or folder name: worktree {args.action} <path|name>")
+            entry = _find_worktree(entries, args.target)
+            main = entry["repo"]
+            if args.action == "env-sync":
+                added = sync_env_to_main(main, entry["path"])
+                print(json.dumps({"env_added_to_main": added or "nothing new"}, indent=2))
+                return 0
+            cmd = ["worktree", "remove"] + (["--force"] if args.force else []) + [entry["path"]]
+            res = _git(main, *cmd)
+            if res.returncode != 0:
+                raise ValueError(res.stderr.strip() or "git worktree remove failed (uncommitted work? add --force)")
+            write_worktrees([e for e in entries if e is not entry and e["path"] != entry["path"]])
+            print(f"removed={entry['path']}  (branch {entry.get('branch')} is kept)")
+            return 0
+        # add
+        main = main_checkout(args.repo or bridge_workspace() or os.getcwd())
+        repo_name = os.path.basename(main)
+        if args.mode == "local":
+            print(json.dumps({"mode": "local", "path": main,
+                              "note": "no worktree: this chat works in the owner's checkout; do not switch its branch while another chat uses it"}, indent=2))
+            return 0
+        branch = args.branch or ""
+        if args.mode == "chat":
+            dest = os.path.join(BASE_DIR, "worktrees", repo_name)
+            branch = branch or "chat/" + re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(BASE_DIR))
+        else:
+            if not args.container or not branch:
+                raise ValueError("container mode needs --container <folder> and --branch <name>")
+            container = os.path.realpath(os.path.expanduser(args.container))
+            if not os.path.isdir(container):
+                raise ValueError(f"container folder not found: {container}")
+            dest = os.path.join(container, args.name or re.sub(r"[^A-Za-z0-9._-]", "-", branch))
+        for e in entries:
+            if os.path.realpath(e["path"]) == os.path.realpath(dest) and os.path.isdir(dest):
+                print(json.dumps({"mode": args.mode, "path": dest, "branch": e.get("branch"), "already": True}, indent=2))
+                return 0
+        if os.path.exists(dest):
+            raise ValueError(f"{dest} already exists and is not a registered worktree")
+        base = worktree_base(main, args.base)
+        exists = _git(main, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
+        cmd = ["worktree", "add", dest, branch] if exists else ["worktree", "add", "--no-track", "-b", branch, dest, base]
+        res = _git(main, *cmd)
+        if res.returncode != 0:
+            raise ValueError(res.stderr.strip() or "git worktree add failed")
+        copied = [] if args.no_env else copy_env_files(main, dest)
+        write_worktrees(entries + [{"path": dest, "repo": main, "branch": branch, "mode": args.mode,
+                                    "base": None if exists else base, "created": now_iso()}])
+        print(json.dumps({
+            "mode": args.mode, "path": dest, "repo": main, "branch": branch,
+            "base": "existing branch" if exists else base, "env_files_copied": copied,
+            "next": ["install dependencies in the worktree (e.g. npm ci)",
+                     "use a dev-server port no other chat uses",
+                     "a new variable added to a worktree env file must also go to the main checkout's: bridge.py worktree env-sync <path>"],
+        }, indent=2))
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 0
+
+
+def clean_worktree_modules(skip: set[int]) -> list[dict]:
+    """On stop-chat: delete node_modules in this chat's registered worktrees,
+    unless a server is still running from that worktree."""
+    done = []
+    for entry in read_worktrees():
+        modules = os.path.join(entry["path"], "node_modules")
+        if not os.path.isdir(modules) or os.path.islink(modules):
+            continue
+        if servers_in_chat(skip, [os.path.realpath(entry["path"])]):
+            done.append({"path": entry["path"], "kept": "a server is still running from it"})
+            continue
+        size = 0
+        for root, _dirs, files in os.walk(modules):
+            for name in files:
+                try:
+                    size += os.lstat(os.path.join(root, name)).st_size
+                except OSError:
+                    pass
+        shutil.rmtree(modules, ignore_errors=True)
+        done.append({"path": entry["path"], "node_modules_removed_mb": round(size / 1048576, 1)})
+    return done
 
 
 def cmd_remember(args: argparse.Namespace) -> int:
@@ -3688,6 +3983,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
             if parsed.path == "/api/transcripts":
                 self._json(read_transcripts())
                 return
+            if parsed.path == "/api/secrets":
+                # Only the names the page asks for, and only values already saved (#105).
+                wanted = [n for n in (parse_qs(parsed.query).get("names", [""])[0]).split(",")
+                          if SECRET_NAME_RE.match(n)][:50]
+                stored = read_secrets()
+                self._json({n: stored[n] for n in wanted if n in stored})
+                return
             if parsed.path == "/api/log":
                 qs = parse_qs(parsed.query)
                 try:
@@ -4113,6 +4415,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_remember.add_argument("--core", action="store_true",
                             help="A standing rule or decision: add it to MEMORY.md, which every agent loads at join")
     p_remember.set_defaults(func=cmd_remember)
+
+    p_secret = sub.add_parser(
+        "secret",
+        help="Save a login or key for the owner without putting it in the chat: write {{secret:<name>}} in the message",
+    )
+    p_secret.add_argument("action", choices=("set", "list", "rm"))
+    p_secret.add_argument("name", nargs="?", default=None, help="Letters, digits, . - _ (set reads the value from stdin)")
+    p_secret.set_defaults(func=cmd_secret)
+
+    p_wt = sub.add_parser(
+        "worktree",
+        help="Give this chat its own git worktree of a repo, so it never switches branches in the owner's checkout (#106)",
+    )
+    p_wt.add_argument("action", choices=("add", "list", "remove", "env-sync"))
+    p_wt.add_argument("target", nargs="?", default=None, help="remove / env-sync: the worktree path or folder name")
+    p_wt.add_argument("--repo", default=None, help="add: the repo (default: this chat's workspace)")
+    p_wt.add_argument("--mode", choices=WORKTREE_MODES, default="chat",
+                      help="chat: inside this chat's folder (default); local: work in the owner's checkout, no worktree; "
+                           "container: next to the main checkout in --container <folder>, named after the branch")
+    p_wt.add_argument("--container", default=None, help="container mode: the folder that holds the worktrees")
+    p_wt.add_argument("--branch", default=None, help="Branch for the worktree (default in chat mode: chat/<this chat's folder>)")
+    p_wt.add_argument("--base", default=None, help="Start the new branch here (default: the remote's default branch)")
+    p_wt.add_argument("--name", default=None, help="container mode: folder name (default: the branch name)")
+    p_wt.add_argument("--no-env", action="store_true", help="add: do not copy the gitignored .env* files")
+    p_wt.add_argument("--force", action="store_true", help="remove: even with uncommitted changes")
+    p_wt.set_defaults(func=cmd_worktree)
 
     p_recall = sub.add_parser("recall", help="Search the team memory and daily notes")
     p_recall.add_argument("terms", nargs="+", help="Words that must all appear on the line")

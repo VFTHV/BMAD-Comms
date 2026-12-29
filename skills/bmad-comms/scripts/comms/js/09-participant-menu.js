@@ -1,6 +1,7 @@
 clearFilterButton.addEventListener("click", () => {
-  if (!selectedParticipants.size) return;
+  if (!selectedParticipants.size && !toMeOnly) return;
   selectedParticipants.clear();
+  setToMeOnly(false);
   applyFilter();
 });
 

@@ -8,12 +8,40 @@ const ICON_CHECK = svgIcon('<path d="M5 12.5 10 17 19 7"/>');
 const ICON_SPEAK = svgIcon('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>');
 const ICON_STOP = svgIcon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>');
 
-const messageText = (msgEl) => {
+// #105: values of the {{secret:name}} placeholders shown in the chat. Fetched
+// when a message appears, kept only in memory, never written into the page text.
+const secretCache = new Map();
+const loadSecrets = async (root, force = false) => {
+  const names = new Set();
+  (root || messagesEl).querySelectorAll(".secret[data-secret]").forEach((el) => {
+    if (force || !secretCache.has(el.dataset.secret)) names.add(el.dataset.secret);
+  });
+  if (!names.size) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/secrets?names=${encodeURIComponent(Array.from(names).join(","))}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    Object.entries(data || {}).forEach(([name, value]) => {
+      if (typeof value === "string") secretCache.set(name, value);
+    });
+  } catch { /* the stars stay; Copy then copies the placeholder name */ }
+};
+
+// reveal: Copy puts the real value in; everything else (Read aloud) says "hidden".
+const messageText = (msgEl, reveal = false) => {
   const body = msgEl.querySelector(".msg-body");
   if (!body) return "";
   const full = body.querySelector(".msg-full");
-  return (full || body).textContent.trim();
+  const clone = (full || body).cloneNode(true);
+  clone.querySelectorAll(".secret[data-secret]").forEach((el) => {
+    const name = el.dataset.secret;
+    el.replaceWith(document.createTextNode(
+      reveal ? (secretCache.has(name) ? secretCache.get(name) : `{{secret:${name}}}`) : "hidden"));
+  });
+  return clone.textContent.trim();
 };
+const hasMissingSecret = (msgEl) =>
+  Array.from(msgEl.querySelectorAll(".secret[data-secret]")).some((el) => !secretCache.has(el.dataset.secret));
 
 const copyText = async (text) => {
   if (navigator.clipboard && window.isSecureContext) {
@@ -47,14 +75,17 @@ messagesEl.addEventListener("click", async (ev) => {
   const btn = ev.target.closest(".msg-action");
   if (!btn) return;
   const msgEl = btn.closest(".msg");
-  const text = msgEl ? messageText(msgEl) : "";
+  const isCopy = btn.dataset.act === "copy";
+  // A secret saved after the message appeared is picked up here (slower path).
+  if (isCopy && msgEl && hasMissingSecret(msgEl)) await loadSecrets(msgEl, true);
+  const text = msgEl ? messageText(msgEl, isCopy) : "";
   if (!text) return;
-  if (btn.dataset.act === "copy") {
+  if (isCopy) {
     try {
       await copyText(text);
       btn.innerHTML = ICON_CHECK;
       btn.classList.add("done");
-      btn.title = "Copied";
+      btn.title = hasMissingSecret(msgEl) ? "Copied, but the secret is not saved yet" : "Copied";
     } catch {
       btn.title = "Copy failed";
     }

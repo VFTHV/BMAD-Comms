@@ -22,6 +22,9 @@ const scrollToLatest = () => {
 const appendEntries = (entries) => {
   if (!entries.length) return;
   const nearBottom = isNearBottom();
+  // The first batch replays the whole history. A `clear` record in it must not
+  // drop a participant filter that was restored from storage.
+  const replaying = initialLoad;
   if (initialLoad) {
     messagesEl.innerHTML = "";
     initialLoad = false;
@@ -34,9 +37,10 @@ const appendEntries = (entries) => {
     removed.forEach((seq) => {
       messagesEl.querySelectorAll(`.msg[data-seq="${CSS.escape(String(seq))}"]`).forEach((node) => node.remove());
     });
-    if (e.details?.participant) selectedParticipants.delete(e.details.participant);
+    if (!replaying && e.details?.participant) selectedParticipants.delete(e.details.participant);
   });
   messagesEl.insertAdjacentHTML("beforeend", entries.map(messageHtml).join(""));
+  loadSecrets(messagesEl);
   applyFilter();
   if (nearBottom || entries.some((e) => e.from === "user")) {
     scrollToLatest();

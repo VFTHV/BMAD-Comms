@@ -33,6 +33,13 @@ findToggle.addEventListener("click", () => {
   }
 });
 
+// A find text restored after a reload must stay visible on a phone, where the
+// find box is closed until opened.
+if (findInput.value) {
+  document.body.classList.add("find-open");
+  findToggle.setAttribute("aria-expanded", "true");
+}
+
 // Online count on the hamburger badge, kept in step with the sidebar cards.
 const updateMenuCount = () => {
   const online = agentsEl.querySelectorAll(".agent .dot.on, .agent .dot.busy").length;

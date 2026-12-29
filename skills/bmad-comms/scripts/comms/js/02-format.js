@@ -96,6 +96,14 @@ const formatRecipients = (to) => {
   return parts.join(", ");
 };
 
+// #105: {{secret:<name>}} shows as stars. The real value is never in the message;
+// the Copy button fills it in (see 06-messages.js).
+const SECRET_PLACEHOLDER = /\{\{secret:([A-Za-z0-9][A-Za-z0-9_.-]{0,59})\}\}/g;
+const maskSecrets = (html) => html.replace(
+  SECRET_PLACEHOLDER,
+  (_m, name) => `<span class="secret" data-secret="${name}" title="Hidden. Copy puts the real value on the clipboard.">••••••••</span>`,
+);
+
 const linkify = (text) => {
   const raw = String(text ?? "");
   const re = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/g;
@@ -126,6 +134,6 @@ const linkify = (text) => {
     last = match.index + match[0].length;
   }
   out += esc(raw.slice(last));
-  return out;
+  return maskSecrets(out);
 };
 
