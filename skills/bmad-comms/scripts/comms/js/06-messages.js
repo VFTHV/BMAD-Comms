@@ -1,5 +1,5 @@
 // BC-066: Copy and Read aloud under each message (message text only, not
-// details). Read aloud uses the device's own voice (speechSynthesis), which
+// details). Read aloud uses a Microsoft voice when a key is saved (06b-read-aloud.js), else the device's own voice (speechSynthesis), which
 // works on the Mac and on the iPhone, over http too.
 const svgIcon = (body) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -96,24 +96,14 @@ messagesEl.addEventListener("click", async (ev) => {
     }, 1500);
     return;
   }
-  if (!("speechSynthesis" in window)) {
+  if (!useMicrosoftVoice() && !("speechSynthesis" in window)) {
     btn.title = "This browser cannot read aloud";
     return;
   }
   const wasThis = speakingButton === btn;
-  window.speechSynthesis.cancel();
-  resetSpeakButton();
+  stopReadAloud();
   if (wasThis) return;  // second tap stops it
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.onend = utterance.onerror = () => {
-    if (speakingButton === btn) resetSpeakButton();
-  };
-  speakingButton = btn;
-  btn.innerHTML = ICON_STOP;
-  btn.classList.add("active");
-  btn.setAttribute("aria-label", "Stop reading");
-  btn.title = "Stop";
-  window.speechSynthesis.speak(utterance);
+  startReadAloud(btn, text);
 });
 
 // BC-058: long messages show their first MESSAGE_PREVIEW_CHARS characters
