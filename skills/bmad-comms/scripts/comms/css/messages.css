@@ -22,6 +22,33 @@ section.chat {
   border-radius: 8px;
   padding: 6px 9px;
 }
+/* #114: search count and the up / down arrows to the right of the box */
+.find-count { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.find-count.none { color: var(--danger); }
+.find-count[hidden] { display: none; }
+button.find-nav {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+button.find-nav svg { width: 18px; height: 18px; }
+button.find-nav:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button.find-nav:disabled { opacity: 0.4; cursor: default; }
+mark.find-hit {
+  background: color-mix(in srgb, #f5c542 50%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+mark.find-hit.find-current { background: #ff9f1c; color: #1a1a1a; box-shadow: 0 0 0 2px #ff9f1c; }
 /* #362: the chip sits centered at the bottom of the message list (it used to
    float at the bottom right of the whole chat, over the composer on a phone). */
 .messages-wrap {

@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-30 — #114
+
+- **Date:** 2026-12-30
+- **Tickets:** #114
+- **Files:** `scripts/comms/js/03b-find.js` (new), `js/04-filter.js`, `js/11-composer.js`, `partials/chat.html`, `css/messages.css`, `css/responsive.css`, `index.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** WhatsApp-style search: matches are highlighted, with a count and up / down arrows
+- **Body:** The find box above the chat no longer hides the messages that do not match. Typing wraps every match in the message text in a yellow highlight, shows "3 of 12" to the right of the box ("No results" in red when there is none) and enables an up and a down arrow button: up goes to the previous (older) match, down to the next (newer) one, and both wrap around. Enter and the up arrow key also go older, Shift+Enter and the down arrow key newer, Esc clears the box and every highlight. It starts on the newest match, which is orange and scrolled to the middle of the list; moving between matches uses the same smooth scroll as the Jump to latest chip. A match inside the hidden part of a long collapsed message opens that message first. Matching ignores case, treats the text literally (no regular expressions), looks in message text only (not sender names or buttons), skips the stars of a `{{secret}}`, and leaves the text itself unchanged, so Copy and Read aloud behave as before. The participant filter and "Messages to me" still hide cards; hidden cards are not counted. Only cards not yet marked are walked when a message arrives, so a live message is highlighted and counted at once; the marks are capped at 5000 (the count then shows "5000+"). The find text is still remembered per chat. On a phone the arrows are 40 px and sit in the same row as the box, which opens from the header search button as before.
+
 ## 2026-12-30 — #111, #112
 
 - **Date:** 2026-12-30

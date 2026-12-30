@@ -64,7 +64,6 @@ input.addEventListener("keydown", (ev) => {
   if (window.saveComposerState) window.saveComposerState();
 });
 
-findInput.addEventListener("input", () => applyFilter());
 jumpLatest.addEventListener("click", () => smoothScrollToLatest());
 messagesEl.addEventListener("scroll", () => {
   if (isNearBottom()) unseenBelow = 0;
