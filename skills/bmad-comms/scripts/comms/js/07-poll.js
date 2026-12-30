@@ -13,10 +13,61 @@ const updateJumpLatest = () => {
     : "↓ Jump to latest";
 };
 
+// #112: the "Jump to latest" chip scrolls with a short ease-out animation, like
+// most chat apps: 250 to 500 ms, longer for a longer distance. The user's own
+// scrolling stops it, and "reduce motion" turns it off. Messages that arrive on
+// their own (or that you send) still snap, so the list never lags behind them.
+let scrollAnimation = 0;   // bumped to cancel a running animation
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const cancelScrollAnimation = () => { scrollAnimation += 1; };
+const scrollDuration = (distance) => Math.min(500, Math.max(250, 200 + distance * 0.06));
+const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+
+// Scrolls the list to getTarget() (read every frame, so a message that arrives
+// meanwhile moves the target). Resolves true when it got there, false if stopped.
+const animateScroll = (getTarget) => {
+  const run = (scrollAnimation += 1);
+  const from = messagesEl.scrollTop;
+  const distance = Math.abs(getTarget() - from);
+  if (reducedMotion.matches || distance < 2) {
+    messagesEl.scrollTop = getTarget();
+    return Promise.resolve(true);
+  }
+  const duration = scrollDuration(distance);
+  const startedAt = performance.now();
+  return new Promise((resolve) => {
+    const step = (now) => {
+      if (run !== scrollAnimation) { resolve(false); return; }
+      const t = Math.min(1, (now - startedAt) / duration);
+      const target = getTarget();
+      messagesEl.scrollTop = from + (target - from) * easeOutCubic(t);
+      if (t < 1) {
+        requestAnimationFrame(step);
+      } else {
+        messagesEl.scrollTop = getTarget();
+        resolve(true);
+      }
+    };
+    requestAnimationFrame(step);
+  });
+};
+["wheel", "touchstart", "mousedown", "keydown"].forEach((name) => {
+  messagesEl.addEventListener(name, cancelScrollAnimation, { passive: true });
+});
+
 const scrollToLatest = () => {
+  cancelScrollAnimation();
   messagesEl.scrollTop = messagesEl.scrollHeight;
   unseenBelow = 0;
   updateJumpLatest();
+};
+
+const smoothScrollToLatest = async () => {
+  const arrived = await animateScroll(() => messagesEl.scrollHeight - messagesEl.clientHeight);
+  if (arrived) {
+    unseenBelow = 0;
+    updateJumpLatest();
+  }
 };
 
 const appendEntries = (entries) => {

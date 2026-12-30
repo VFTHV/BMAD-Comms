@@ -21,11 +21,13 @@ composer.addEventListener("submit", async (ev) => {
         status: statusSelect.value || "message",
         message,
         attachments,
+        ...(replyTo ? { reply_to: replyTo.seq } : {}),
       }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     input.value = "";
+    clearReply();
     if (window.saveComposerState) window.saveComposerState();
     pendingAttachments.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     pendingAttachments.length = 0;
@@ -63,7 +65,7 @@ input.addEventListener("keydown", (ev) => {
 });
 
 findInput.addEventListener("input", () => applyFilter());
-jumpLatest.addEventListener("click", () => scrollToLatest());
+jumpLatest.addEventListener("click", () => smoothScrollToLatest());
 messagesEl.addEventListener("scroll", () => {
   if (isNearBottom()) unseenBelow = 0;
   updateJumpLatest();

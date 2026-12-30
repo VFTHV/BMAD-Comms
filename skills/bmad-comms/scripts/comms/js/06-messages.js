@@ -6,6 +6,7 @@ const svgIcon = (body) =>
 const ICON_COPY = svgIcon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>');
 const ICON_CHECK = svgIcon('<path d="M5 12.5 10 17 19 7"/>');
 const ICON_SPEAK = svgIcon('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>');
+const ICON_REPLY = svgIcon('<path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>');
 const ICON_STOP = svgIcon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>');
 
 // #105: values of the {{secret:name}} placeholders shown in the chat. Fetched
@@ -75,6 +76,10 @@ messagesEl.addEventListener("click", async (ev) => {
   const btn = ev.target.closest(".msg-action");
   if (!btn) return;
   const msgEl = btn.closest(".msg");
+  if (btn.dataset.act === "reply") {
+    if (msgEl) startReply(msgEl);
+    return;
+  }
   const isCopy = btn.dataset.act === "copy";
   // A secret saved after the message appeared is picked up here (slower path).
   if (isCopy && msgEl && hasMissingSecret(msgEl)) await loadSecrets(msgEl, true);
@@ -181,6 +186,7 @@ const messageHtml = (entry) => {
       ${isUser && entry.via === "terminal" ? `<span class="via-terminal" title="Sent with --from user --owner from a command line, not typed on this page">via terminal</span>` : ""}
       <span class="to">→ ${toHtml}</span>
       <span class="badge status-${esc(entry.status)}">${esc(entry.status || "message")}</span>
+      ${Number(entry.reply_to) > 0 ? `<button type="button" class="reply-ref" data-reply-ref="${esc(entry.reply_to)}" title="Go to message #${esc(entry.reply_to)}">↩ re #${esc(entry.reply_to)}</button>` : ""}
     </div>
     ${messageBodyHtml(entry.message)}
     ${attachmentsHtml(entry)}
@@ -190,6 +196,7 @@ const messageHtml = (entry) => {
         <button type="button" class="msg-action" data-act="copy" aria-label="Copy message" title="Copy">${ICON_COPY}</button>
         <button type="button" class="msg-action" data-act="speak" aria-label="Read message aloud" title="Read aloud">${ICON_SPEAK}</button>
       </div>
+      <button type="button" class="msg-action msg-reply" data-act="reply" aria-label="Reply to message #${esc(entry.seq)}" title="Reply to #${esc(entry.seq)}">${ICON_REPLY}</button>
       <span class="time">#${esc(entry.seq)} · ${messageTimeHtml(entry.timestamp)}</span>
       <span class="receipt sent" title="Sent">✓</span>
     </div>
