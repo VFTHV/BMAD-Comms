@@ -106,7 +106,7 @@ section.chat {
 .msg-head .to .to-role { color: var(--agent-color, var(--muted)); font-weight: 600; }
 /* BC-068: actions bottom left; number, time and check marks bottom right */
 .msg-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.msg-foot .time { color: var(--muted); margin-left: auto; padding-left: 8px; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.msg-foot .time { color: var(--muted); margin-left: 0; padding-left: 4px; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
 .receipt {
   font-family: var(--mono);
   font-size: 11px;
@@ -233,3 +233,28 @@ button.msg-action.active { color: var(--accent); }
 
 /* #105: a {{secret:name}} placeholder shown as stars */
 .secret { font-family: var(--mono); letter-spacing: 1px; color: var(--muted); user-select: none; cursor: default; }
+
+/* #111: Reply sits left of the message number, away from Copy / Read aloud. */
+button.msg-action.msg-reply { margin-left: auto; }
+.reply-ref {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.reply-ref:hover { color: var(--accent); border-color: var(--accent); }
+.msg.replying { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg.flash { animation: msg-flash 1.4s ease-out; }
+@keyframes msg-flash {
+  0% { box-shadow: 0 0 0 3px var(--accent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+@media (hover: hover) {
+  .msg .msg-reply { opacity: 0.55; transition: opacity 120ms ease; }
+  .msg:hover .msg-reply, .msg .msg-reply:focus-visible { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .msg.flash { animation: none; outline: 2px solid var(--accent); } }

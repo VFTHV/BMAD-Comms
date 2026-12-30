@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-30 — #111, #112
+
+- **Date:** 2026-12-30
+- **Tickets:** #111, #112
+- **Files:** `scripts/comms/js/06-messages.js`, `js/06c-reply.js` (new), `js/07-poll.js`, `js/11-composer.js`, `partials/composer.html`, `css/messages.css`, `css/composer.css`, `css/responsive.css`, `index.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** A Reply button on every message card; "Jump to latest" scrolls smoothly
+- **Body:** #111: each card's footer gets a Reply button to the left of the message number, apart from Copy and Read aloud (they stay at the left edge, Reply sits at the right beside `#N`, so they are not hit by mistake). Pressing it shows "Replying to #N from <sender>" with the start of that message above the message box (the card is outlined while you write), switches the recipient to that message's sender (a reply to your own message keeps the recipients) and focuses the box. The message is sent with `reply_to: N`, the field `bridge.py send --reply-to` already sets, so the agent that gets it sees which of its messages it answers (`wait` prints `reply_to`, the CLI log shows `re #N`). The chip is cancelled by its X, by Esc in the box, or by sending. A card that answers another shows a `↩ re #N` link that scrolls to that message and flashes it (a message that was cleared or filtered out says so in the link's tooltip). On a phone the chip has its own row in the composer grid (now 8 rows). #112: the "Jump to latest" / "N new messages" chip scrolls with an ease-out animation of 250 to 500 ms (`200 + 0.06 × distance` px, capped), measured 440 ms for 4,200 px and about 290 ms for 1,700 px; the target is read every frame so a message arriving during the scroll is included; wheel, touch, mouse or key input in the list stops it; with `prefers-reduced-motion` it jumps. Messages that arrive on their own, or that you send, still snap to the bottom as before.
+
 ## 2026-12-30 — #109
 
 - **Date:** 2026-12-30
