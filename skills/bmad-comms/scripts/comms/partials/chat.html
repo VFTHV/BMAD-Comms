@@ -1,6 +1,13 @@
 <section class="chat">
   <div class="chat-find">
     <input id="findInput" type="search" placeholder="find in the chat" autocomplete="off">
+    <span class="find-count" id="findCount" role="status" aria-live="polite" hidden></span>
+    <button type="button" class="find-nav" id="findPrev" aria-label="Previous match (older)" title="Previous match (older): Enter or Up" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+    </button>
+    <button type="button" class="find-nav" id="findNext" aria-label="Next match (newer)" title="Next match (newer): Shift+Enter or Down" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
   </div>
   <div class="messages-wrap">
     <div id="messages"><div class="empty">No messages yet. Say something below — every message is written to <code>log.jsonl</code> and <code>state.json</code> and wakes listening agents.</div></div>

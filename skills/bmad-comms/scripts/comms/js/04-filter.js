@@ -74,12 +74,6 @@ const updateFilterIndicator = () => {
 
 const findQuery = () => (findInput.value || "").trim().toLowerCase();
 
-const messageMatchesFind = (el) => {
-  const query = findQuery();
-  if (!query) return true;
-  return (el.textContent || "").toLowerCase().includes(query);
-};
-
 const applyFilter = () => {
   const msgs = messagesEl.querySelectorAll(".msg");
   let visible = 0;
@@ -92,20 +86,17 @@ const applyFilter = () => {
     const isToMe = messageIsToMe(toParts);
     if (isToMe) toMe += 1;
     const match = messageMatchesFilter(el.dataset.from, toParts, selectedParticipants)
-      && (!toMeOnly || isToMe)
-      && messageMatchesFind(el);
+      && (!toMeOnly || isToMe);
     el.classList.toggle("hidden", !match);
     if (match) visible += 1;
   });
   messagesEl.querySelectorAll(".filter-empty").forEach((node) => node.remove());
-  if ((selectedParticipants.size || findQuery() || toMeOnly) && msgs.length && visible === 0) {
+  if ((selectedParticipants.size || toMeOnly) && msgs.length && visible === 0) {
     const empty = document.createElement("div");
     empty.className = "empty filter-empty";
-    empty.textContent = findQuery()
-      ? "No messages match this search."
-      : (toMeOnly && !selectedParticipants.size
-        ? "No messages have been sent to you yet."
-        : "No messages match the selected filters.");
+    empty.textContent = toMeOnly && !selectedParticipants.size
+      ? "No messages have been sent to you yet."
+      : "No messages match the selected filters.";
     messagesEl.appendChild(empty);
   }
   toMeToggle.setAttribute("aria-checked", toMeOnly ? "true" : "false");
@@ -113,6 +104,7 @@ const applyFilter = () => {
   toMeCount.textContent = String(toMe);
   updateFilterIndicator();
   applyParticipantClasses();
+  updateFind();
   persistFilter();
 };
 
