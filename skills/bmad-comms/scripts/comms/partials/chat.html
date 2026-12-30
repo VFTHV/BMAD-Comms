@@ -1,6 +1,11 @@
 <section class="chat">
   <div class="chat-find">
-    <input id="findInput" type="search" placeholder="find in the chat" autocomplete="off">
+    <div class="find-box">
+      <input id="findInput" type="search" placeholder="find in the chat" autocomplete="off">
+      <button type="button" class="find-clear" id="findClear" aria-label="Clear the search" title="Clear the search (Esc)" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button>
+    </div>
     <span class="find-count" id="findCount" role="status" aria-live="polite" hidden></span>
     <button type="button" class="find-nav" id="findPrev" aria-label="Previous match (older)" title="Previous match (older): Enter or Up" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>

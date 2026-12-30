@@ -8,6 +8,7 @@
 const findCount = $("findCount");
 const findPrev = $("findPrev");
 const findNext = $("findNext");
+const findClear = $("findClear");
 const FIND_MAX_MARKS = 5000;   // more than this and the count shows "5000+"
 
 let findMarkedQuery = "";      // the text the cards are currently marked for
@@ -82,6 +83,7 @@ const paintFindCurrent = () => {
 };
 
 const renderFindCount = (overflow) => {
+  findClear.hidden = !findInput.value;   // #116: the x shows while there is text
   const query = findQuery();
   const total = findHits.length;
   findCount.hidden = !query;
@@ -181,3 +183,8 @@ findInput.addEventListener("keydown", (ev) => {
 });
 findPrev.addEventListener("click", () => gotoFind(-1));
 findNext.addEventListener("click", () => gotoFind(1));
+findClear.addEventListener("click", () => {
+  findInput.value = "";
+  findInput.dispatchEvent(new Event("input", { bubbles: true }));
+  findInput.focus();
+});

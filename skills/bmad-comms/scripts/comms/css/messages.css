@@ -22,6 +22,31 @@ section.chat {
   border-radius: 8px;
   padding: 6px 9px;
 }
+/* #116: our own clear (x) inside the box; the browser's built-in one is hidden so there are never two */
+.find-box { position: relative; flex: 1; min-width: 0; display: flex; }
+.find-box input { flex: 1; min-width: 0; padding-right: 32px; }
+.find-box input::-webkit-search-cancel-button,
+.find-box input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.find-box input::-ms-clear { display: none; }
+button.find-clear {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+button.find-clear[hidden] { display: none; }
+button.find-clear svg { width: 14px; height: 14px; }
+button.find-clear:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
 /* #114: search count and the up / down arrows to the right of the box */
 .find-count { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .find-count.none { color: var(--danger); }
