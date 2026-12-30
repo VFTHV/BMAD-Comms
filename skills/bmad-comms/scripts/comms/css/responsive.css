@@ -88,6 +88,9 @@
   body.find-open .chat-find { display: flex; }
   .chat-find input { font-size: 16px; max-width: none; }
   button.find-nav { width: 40px; height: 40px; }
+  .find-box input { padding-right: 42px; }
+  button.find-clear { width: 36px; height: 36px; right: 2px; }
+  button.find-clear svg { width: 16px; height: 16px; }
   #messages { padding: 10px; }
 
   .composer {

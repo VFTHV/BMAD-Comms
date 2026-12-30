@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-30 — #116
+
+- **Date:** 2026-12-30
+- **Tickets:** #116
+- **Files:** `scripts/comms/partials/chat.html`, `css/messages.css`, `css/responsive.css`, `js/03b-find.js`, `CHANGELOG.md`
+- **Title:** A clear (x) button inside the search box
+- **Body:** The search box has its own x on the right, shown only while there is text (also when the text comes back after a reload). Pressing it empties the box, removes the highlights and count, and keeps the focus in the box; Esc still does the same from the keyboard. The browser's built-in clear icon is hidden (`::-webkit-search-cancel-button`) so there are never two, and so it also works where the browser draws none. On a phone the x is a 36 px target.
+
 ## 2026-12-30 — #114
 
 - **Date:** 2026-12-30
