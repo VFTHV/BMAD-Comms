@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-30 — #109
+
+- **Date:** 2026-12-30
+- **Tickets:** #109
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/06b-read-aloud.js` (new), `js/06-messages.js`, `js/13-recording.js`, `partials/composer.html`, `index.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Read aloud with a Microsoft neural voice, one sentence group at a time
+- **Body:** Read aloud can use Azure AI Speech instead of the device's own voice. Recording settings has a checkbox, the key, the region (default `eastus`) and the voice (default `en-US-AvaMultilingualNeural`); the key is saved in `.whisper_settings.json` (0600) with the other keys and is never sent back to the page (only `hasSpeechKey`). `POST /api/tts` takes up to 1800 characters, calls `https://<region>.tts.speech.microsoft.com/cognitiveservices/v1` with SSML (the text and voice are XML-escaped) and returns the MP3. The page (`06b-read-aloud.js`) cuts the message at sentence ends and line breaks into pieces: a first piece of about 140 characters so sound starts quickly, then pieces of up to 300 (a longer sentence is cut at a comma, semicolon or space). Three pieces are requested ahead while one plays, so they follow each other with no gap; a second tap on the button, or Read aloud on another message, cancels the playing piece and every pending request. Without a key, with the checkbox off, or if Microsoft refuses or cannot be reached, the device voice speaks the rest of the pieces (the button's tooltip says why); a browser that refuses sound without a tap is remembered until reload. Secrets are still read as "hidden", so the value never reaches Microsoft. The message text does go to Microsoft when the Microsoft voice is on, and the settings panel says so. The device voice now also speaks piece by piece, which stops long texts from being cut off. A saved `speechEndpoint` in the settings file (not in the page) points the requests at a test server.
+
 ## 2026-12-29 — jump to latest chip
 
 - **Date:** 2026-12-29
