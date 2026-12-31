@@ -30,6 +30,7 @@ import signal
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -56,6 +57,10 @@ DEFAULT_WHISPER_SETTINGS = {
     "hotkeys": {"record": "Control+R", "pause": "Control+P"},
     "endpoint": "https://api.openai.com/v1/audio/transcriptions",
     "model": "whisper-1",
+    # #131: Read aloud through the free edge-tts neural voices (not secrets)
+    "neuralVoice": True,
+    "ttsVoice": "en-US-AvaMultilingualNeural",
+    "ttsRate": 0,
 }
 
 POLL_INTERVAL = 1.0
@@ -3896,6 +3901,12 @@ def read_whisper_settings() -> dict:
             settings["endpoint"] = stored["endpoint"].strip()
         if isinstance(stored.get("model"), str) and stored["model"].strip():
             settings["model"] = stored["model"].strip()
+        if "neuralVoice" in stored:
+            settings["neuralVoice"] = bool(stored["neuralVoice"])
+        if isinstance(stored.get("ttsVoice"), str) and TTS_VOICE_RE.match(stored["ttsVoice"].strip()):
+            settings["ttsVoice"] = stored["ttsVoice"].strip()
+        if isinstance(stored.get("ttsRate"), (int, float)) and not isinstance(stored.get("ttsRate"), bool):
+            settings["ttsRate"] = max(TTS_RATE_MIN, min(TTS_RATE_MAX, int(stored["ttsRate"])))
     return settings
 
 
@@ -3907,6 +3918,10 @@ def public_whisper_settings(settings: dict) -> dict:
         "hotkeys": dict(settings.get("hotkeys") or {}),
         "endpoint": settings.get("endpoint") or DEFAULT_WHISPER_SETTINGS["endpoint"],
         "model": settings.get("model") or DEFAULT_WHISPER_SETTINGS["model"],
+        "neuralVoice": bool(settings.get("neuralVoice", True)),
+        "ttsVoice": settings.get("ttsVoice") or DEFAULT_WHISPER_SETTINGS["ttsVoice"],
+        "ttsRate": int(settings.get("ttsRate") or 0),
+        "neuralInstalled": find_edge_tts() is not None,
     }
 
 
@@ -3924,6 +3939,15 @@ def write_whisper_settings(update: dict) -> dict:
             settings["hotkeys"]["record"] = hotkeys["record"].strip()
         if isinstance(hotkeys.get("pause"), str) and hotkeys["pause"].strip():
             settings["hotkeys"]["pause"] = hotkeys["pause"].strip()
+    if "neuralVoice" in update:
+        settings["neuralVoice"] = bool(update["neuralVoice"])
+    if isinstance(update.get("ttsVoice"), str) and update["ttsVoice"].strip():
+        if not TTS_VOICE_RE.match(update["ttsVoice"].strip()):
+            raise ValueError("voice names look like en-US-AvaMultilingualNeural")
+        settings["ttsVoice"] = update["ttsVoice"].strip()
+    rate = update.get("ttsRate")
+    if isinstance(rate, (int, float)) and not isinstance(rate, bool):
+        settings["ttsRate"] = max(TTS_RATE_MIN, min(TTS_RATE_MAX, int(rate)))
     tmp = WHISPER_SETTINGS_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(settings, fh, ensure_ascii=False, indent=2)
@@ -3932,6 +3956,88 @@ def write_whisper_settings(update: dict) -> dict:
     os.replace(tmp, WHISPER_SETTINGS_FILE)
     os.chmod(WHISPER_SETTINGS_FILE, 0o600)
     return settings
+
+
+# #131: Read aloud with the free Microsoft Edge neural voices, through the `edge-tts`
+# command (`uv tool install edge-tts`). The server only makes the audio; the page
+# plays it. The text goes to Microsoft's online read-aloud service; no key or account.
+TTS_VOICE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{2,63}$")  # never starts with "-": it is passed as an option value
+TTS_RATE_MIN, TTS_RATE_MAX = -50, 100
+TTS_TEXT_MAX = 1200
+TTS_TIMEOUT = 30
+TTS_CACHE_MAX = 48
+_tts_slots = threading.BoundedSemaphore(3)
+_tts_cache: dict = {}
+_tts_cache_lock = threading.Lock()
+
+
+class TtsError(Exception):
+    """`status` is the HTTP code the page sees: 503 not installed, 502 failed."""
+
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message)
+        self.status = status
+
+
+def find_edge_tts() -> str | None:
+    """The edge-tts command: on PATH, or where `uv tool install` puts it (the
+    server may run without ~/.local/bin on its PATH)."""
+    found = shutil.which("edge-tts")
+    candidates = [
+        found,
+        os.path.expanduser("~/.local/bin/edge-tts"),
+        os.path.expanduser("~/.local/share/uv/tools/edge-tts/bin/edge-tts"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def synthesize_speech(text: str, voice: str, rate: int) -> bytes:
+    """MP3 bytes for one short piece of text. The text goes to the command through
+    a temp file, so it never shows in the process list."""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("no text to read")
+    if len(text) > TTS_TEXT_MAX:
+        raise ValueError(f"text is longer than {TTS_TEXT_MAX} characters")
+    if not TTS_VOICE_RE.match(voice or ""):
+        raise ValueError("voice names look like en-US-AvaMultilingualNeural")
+    rate = max(TTS_RATE_MIN, min(TTS_RATE_MAX, int(rate or 0)))
+    key = hashlib.sha256(f"{voice}\n{rate}\n{text}".encode("utf-8")).hexdigest()
+    with _tts_cache_lock:
+        if key in _tts_cache:
+            audio = _tts_cache.pop(key)
+            _tts_cache[key] = audio       # most recently used goes last
+            return audio
+    exe = find_edge_tts()
+    if not exe:
+        raise TtsError("edge-tts is not installed (uv tool install edge-tts)", 503)
+    with _tts_slots:
+        with tempfile.TemporaryDirectory(prefix="bmad-tts-") as tmp:
+            src, out = os.path.join(tmp, "in.txt"), os.path.join(tmp, "out.mp3")
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            try:
+                result = subprocess.run(
+                    [exe, "--file", src, "--voice", voice, f"--rate={rate:+d}%", "--write-media", out],
+                    capture_output=True, text=True, timeout=TTS_TIMEOUT, stdin=subprocess.DEVNULL,
+                )
+            except subprocess.TimeoutExpired:
+                raise TtsError("the voice service did not answer in time")
+            except OSError as exc:
+                raise TtsError(f"edge-tts could not start: {exc}", 503)
+            if result.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
+                tail = (result.stderr or result.stdout or "").strip().splitlines()
+                raise TtsError("edge-tts failed: " + (tail[-1][:160] if tail else f"exit {result.returncode}"))
+            with open(out, "rb") as fh:
+                audio = fh.read()
+    with _tts_cache_lock:
+        _tts_cache[key] = audio
+        while len(_tts_cache) > TTS_CACHE_MAX:
+            _tts_cache.pop(next(iter(_tts_cache)))
+    return audio
 
 
 def read_transcripts() -> list[dict]:
@@ -4354,6 +4460,31 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     self._json({"error": str(exc)}, code=500)
                     return
                 self._json(public_whisper_settings(settings))
+                return
+            if parsed.path == "/api/tts":
+                payload, err = self._read_json(20_000)
+                if err:
+                    self._json({"error": err}, code=400)
+                    return
+                try:
+                    audio = synthesize_speech(
+                        str(payload.get("text") or ""),
+                        str(payload.get("voice") or DEFAULT_WHISPER_SETTINGS["ttsVoice"]),
+                        payload.get("rate") or 0,
+                    )
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                except TtsError as exc:
+                    self._json({"error": str(exc)}, code=exc.status)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Cache-Control", "no-store")
+                self._cors()
+                self.send_header("Content-Length", str(len(audio)))
+                self.end_headers()
+                self.wfile.write(audio)
                 return
             if parsed.path == "/api/transcribe":
                 payload, err = self._read_json(MAX_AUDIO_BYTES * 2)

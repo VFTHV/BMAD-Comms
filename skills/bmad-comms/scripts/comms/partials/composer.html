@@ -61,6 +61,19 @@
       <input id="whisperApiKey" name="whisperApiKey" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="sk-...">
       <label><input id="pasteTranscript" type="checkbox" checked> Paste transcript into the message box</label>
       <label><input id="copyTranscript" type="checkbox" checked> Copy transcript to the clipboard</label>
+      <label><input id="neuralVoice" type="checkbox" checked> Read aloud with the neural voice (the text goes to Microsoft's online read-aloud; off = this device's voice)</label>
+      <label>Neural voice <input id="ttsVoice" type="text" value="en-US-AvaMultilingualNeural" spellcheck="false" autocomplete="off"></label>
+      <label>Reading speed
+        <select id="ttsSpeed">
+          <option value="-20">0.8x</option>
+          <option value="0" selected>1x</option>
+          <option value="25">1.25x</option>
+          <option value="50">1.5x</option>
+          <option value="75">1.75x</option>
+          <option value="100">2x</option>
+        </select>
+      </label>
+      <span class="hint" id="ttsHint" hidden>The neural voice is not installed on this computer, so Read aloud uses the device voice. To install it (free, no account), run <code>uv tool install edge-tts</code> in a terminal, then reload this page.</span>
       <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
       <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
       <button type="button" id="saveSettingsBtn">Save settings</button>

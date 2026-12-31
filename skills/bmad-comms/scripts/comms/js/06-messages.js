@@ -120,7 +120,7 @@ messagesEl.addEventListener("click", async (ev) => {
     }, 1500);
     return;
   }
-  if (!("speechSynthesis" in window)) {
+  if (!("speechSynthesis" in window) && typeof Audio === "undefined") {
     btn.title = "This browser cannot read aloud";
     return;
   }
