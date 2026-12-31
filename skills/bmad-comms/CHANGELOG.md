@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #125
+
+- **Date:** 2026-12-31
+- **Tickets:** #125
+- **Files:** `references/TESTER_PROMPT.template.md`, `references/role-tester.md`, `SKILL.md`, `CHANGELOG.md`
+- **Title:** The tester closes her test tabs when she is done
+- **Body:** Browser tabs are the biggest memory use on the owner's Mac (Chrome was about 2 GB). The tester prompt, the tester role file and the tester line in `SKILL.md` now say: after `passed`, `failed` or `session_done`, with no retest pending, close every tab opened for the test (never the `comms.html` chat tab), and open fresh tabs when the next instruction needs the browser. The prompt file in each chat folder is rewritten from the template the next time `setup_comms.py` runs.
+
 ## 2026-12-31 — #122, #123
 
 - **Date:** 2026-12-31

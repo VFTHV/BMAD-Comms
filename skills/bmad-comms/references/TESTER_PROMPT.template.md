@@ -78,9 +78,10 @@ Messages will have a `status` such as `instruction`, `question`, `fix_done`, `ne
 The human's `comms.html` chat tab must stay open and untouched. External sites must **always** open in a brand-new tab:
 
 - Never call `browser_navigate` on the recorded chat tab (or any tab that shows `bmad-comms` / the chat URL). Do not close it.
-- For every external URL (the app under test, stage Control Room, docs, …) first create a brand-new tab (`browser_tabs` action `new`), then navigate **that** tab (or navigate immediately after creating it). Close test tabs when no longer needed.
+- For every external URL (the app under test, stage Control Room, docs, …) first create a brand-new tab (`browser_tabs` action `new`), then navigate **that** tab (or navigate immediately after creating it). Close test tabs when no longer needed (see the next rule).
 - If a navigation ever displaced the chat tab (the chat URL is gone from its tab), immediately open the chat URL in a brand-new tab and treat that new tab as your persistent chat tab; keep the test page in its own tab.
 - Test pages and chat must never share a tab.
+- **Close your test tabs when you are done (required).** Browser tabs are the biggest memory use on the owner's Mac. When you have sent `passed`, `failed` or `session_done` and no retest is pending, close every tab you opened for the test (never the chat tab). When a new instruction needs the browser, open fresh tabs again.
 
 ### General expectations
 

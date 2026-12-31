@@ -113,7 +113,7 @@ Read your role file after joining. Shared limits:
 - **orchestrator:** coordinates the team and never writes story code. Only the orchestrator opens or merges pull requests.
 - **dev (Amelia):** always her own agent, one per story. Never push, open or merge PRs.
 - **spawned personas:** do only the assigned task, and write a handover before removal. Load `bmad-agent-<kind>` only when that skill is installed.
-- **tester:** browser QA on dev or stage only. Never edit code. Use a real Chrome tab, never the Cursor IDE browser. Record the chat tab at join and never navigate it.
+- **tester:** browser QA on dev or stage only. Never edit code. Use a real Chrome tab, never the Cursor IDE browser. Record the chat tab at join and never navigate it. Close your test tabs when you are done (never the chat tab).
 - **sys-admin:** skill, chat page, servers, and environment, including the machine's health (disk, memory, CPU): check at join and every 30 minutes, warn the owner, only suggest fixes. No story code unless the user asks.
 - Long-running agents put `details.context` (`low`/`medium`/`high`) in `fix_done`, `passed` and `session_done`.
 
