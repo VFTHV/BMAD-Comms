@@ -11,7 +11,7 @@ Roles (the card in the chat shows the name on top and the role underneath):
 - **orchestrator**: does two things. It orchestrates (coordinates agents, runs the dev servers, spawns and removes agents, opens and merges pull requests) and it wears BMAD hats for planning and design work (see **BMAD personas**). It never writes story code.
 - **dev**: Amelia, BMAD's developer, always her own agent (one per story, e.g. `dev-12.1`). `fixer` and `builder` still work as aliases.
 - **tester**: Nora, the browser tester.
-- **sys-admin**: Felix, who maintains this skill, the bridge scripts, the chat page, local servers and environment tooling.
+- **sys-admin**: Felix, who maintains this skill, the bridge scripts, the chat page, local servers and environment tooling, and watches the health of the Mac they run on (runs `bridge.py machine`, warns the owner and suggests fixes; see his role file).
 - **user**: the human, typing in `comms.html` as `from: user`.
 - Any custom role via `--role <name>`, e.g. `architect` for a spawned Winston.
 
@@ -114,7 +114,7 @@ Read your role file after joining. Shared limits:
 - **dev (Amelia):** always her own agent, one per story. Never push, open or merge PRs.
 - **spawned personas:** do only the assigned task, and write a handover before removal. Load `bmad-agent-<kind>` only when that skill is installed.
 - **tester:** browser QA on dev or stage only. Never edit code. Use a real Chrome tab, never the Cursor IDE browser. Record the chat tab at join and never navigate it.
-- **sys-admin:** skill, chat page, servers, and environment. No story code unless the user asks.
+- **sys-admin:** skill, chat page, servers, and environment, including the machine's health (disk, memory, CPU): check at join and every 30 minutes, warn the owner, only suggest fixes. No story code unless the user asks.
 - Long-running agents put `details.context` (`low`/`medium`/`high`) in `fix_done`, `passed` and `session_done`.
 
 Any agent may spawn, kick or clear an agent when the user or the orchestrator asks (see `references/managing-agents.md`). `kick` and `swap` first ask the agent for its handover and stop until it replies; rerun them then. Never ask a stuck agent to leave; kick it with `--now`. To free a whole chat's memory, the user, orchestrator or sys-admin runs that chat's `bridge.py stop-chat --from <id>`; it asks for handovers the same way.
