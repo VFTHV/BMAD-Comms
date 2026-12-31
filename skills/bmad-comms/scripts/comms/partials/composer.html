@@ -73,7 +73,7 @@
           <option value="100">2x</option>
         </select>
       </label>
-      <span class="hint" id="ttsHint" hidden>The neural voice is not installed on this computer, so Read aloud uses the device voice. To install it (free, no account), run <code>uv tool install edge-tts</code> in a terminal, then reload this page.</span>
+      <span class="hint" id="ttsHint" hidden>The neural voice is not installed on this computer, so Read aloud uses the device voice. To install it (free, no account), run <code>uv tool install edge-tts</code> in a terminal (if that is refused because ~/.local is not yours, run <code>UV_TOOL_DIR=~/.bmad-comms/tools/uv UV_TOOL_BIN_DIR=~/.bmad-comms/tools/bin uv tool install edge-tts</code>), then reload this page.</span>
       <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
       <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
       <button type="button" id="saveSettingsBtn">Save settings</button>

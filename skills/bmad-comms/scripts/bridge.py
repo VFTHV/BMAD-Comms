@@ -3981,12 +3981,14 @@ class TtsError(Exception):
 
 def find_edge_tts() -> str | None:
     """The edge-tts command: on PATH, or where `uv tool install` puts it (the
-    server may run without ~/.local/bin on its PATH)."""
+    server may run without ~/.local/bin on its PATH), or ~/.bmad-comms/tools/bin."""
     found = shutil.which("edge-tts")
     candidates = [
         found,
         os.path.expanduser("~/.local/bin/edge-tts"),
         os.path.expanduser("~/.local/share/uv/tools/edge-tts/bin/edge-tts"),
+        # #133: where it goes when ~/.local is not writable (UV_TOOL_BIN_DIR points here)
+        os.path.expanduser("~/.bmad-comms/tools/bin/edge-tts"),
     ]
     for path in candidates:
         if path and os.path.isfile(path) and os.access(path, os.X_OK):
