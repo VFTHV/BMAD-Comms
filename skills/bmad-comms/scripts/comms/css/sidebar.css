@@ -167,3 +167,44 @@ aside h2 {
 #agents .agent .ctx-bar { height: 5px; margin: 3px 0; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--text) 12%, transparent); }
 #agents .agent .ctx-bar span { display: block; height: 100%; border-radius: 999px; background: var(--ctx); }
 #agents .agent .ctx-tokens { flex: none; font-family: var(--mono); font-size: 10px; }
+
+/* #118: machine load, pinned to the bottom of the participants list */
+#sidebar { display: flex; flex-direction: column; }
+#sidebar > * { flex: none; }
+.machine {
+  margin-top: auto;
+  position: sticky;
+  bottom: -14px;
+  margin-left: -12px;
+  margin-right: -12px;
+  margin-bottom: -14px;
+  padding: 10px 12px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  z-index: 2;
+}
+.machine[hidden], .machine [hidden] { display: none; }
+.machine h2 { margin-bottom: 6px; }
+.machine-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 1px 8px;
+  margin: 0 0 7px;
+  font-size: 12px;
+}
+.machine-label { color: var(--muted); }
+.machine-value { text-align: right; font-family: var(--mono); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
+.machine-bar {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  overflow: hidden;
+}
+.machine-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--ok); transition: width 0.4s ease, background 0.2s ease; }
+.machine-bar i.warn { background: var(--warn); }
+.machine-bar i.bad { background: var(--danger); }
+.machine-cores { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 2px; height: 16px; margin-top: 3px; }
+.machine-cores i { flex: 1; min-width: 2px; background: color-mix(in srgb, var(--accent) 70%, transparent); border-radius: 1px; min-height: 1px; transition: height 0.4s ease; }
+.machine-agents { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
