@@ -3540,6 +3540,60 @@ def claude_status_settings(workspace: str) -> str:
     return json.dumps({"statusLine": {"type": "command", "command": command}})
 
 
+CLAUDE_USAGE_PATH = os.path.join(BASE_DIR, ".claude_usage.json")
+
+
+def _usage_window(raw) -> dict | None:
+    """One limit window from Claude Code's status-line data: percent used and
+    when it resets (epoch seconds). Anything odd gives None. (#129)"""
+    if not isinstance(raw, dict):
+        return None
+    pct = raw.get("used_percentage")
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)):
+        return None
+    window = {"percent": round(max(0.0, min(100.0, float(pct))), 1)}
+    reset = raw.get("resets_at")
+    if isinstance(reset, str):
+        try:
+            reset = datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            reset = None
+    if isinstance(reset, (int, float)) and not isinstance(reset, bool) and reset > 0:
+        window["resets_at"] = int(reset / 1000 if reset > 1e11 else reset)
+    return window
+
+
+def save_claude_usage(data: dict) -> None:
+    """Keep the account-wide 5-hour and weekly use that the status-line data
+    carries (subscription plans only; other plans send no `rate_limits`).
+    Every agent session sends the same numbers, so one file is enough. It is
+    rewritten when a number changes, or at most once a minute to refresh `seen`."""
+    limits = data.get("rate_limits")
+    if not isinstance(limits, dict):
+        return
+    usage = {"five_hour": _usage_window(limits.get("five_hour")), "seven_day": _usage_window(limits.get("seven_day"))}
+    if not usage["five_hour"] and not usage["seven_day"]:
+        return
+    old = _read_json(CLAUDE_USAGE_PATH)
+    same = all(old.get(k) == usage[k] for k in usage)
+    if same and time.time() - float(old.get("seen") or 0) < 60:
+        return
+    atomic_write_json(CLAUDE_USAGE_PATH, {**usage, "seen": int(time.time())})
+
+
+def read_claude_usage() -> dict:
+    """What `GET /api/usage` returns: the saved usage plus the server clock, so a
+    page on another device counts 'resets in' from the same time."""
+    saved = _read_json(CLAUDE_USAGE_PATH)
+    out = {"now": int(time.time())}
+    for key in ("five_hour", "seven_day"):
+        if isinstance(saved.get(key), dict):
+            out[key] = saved[key]
+    if out.keys() & {"five_hour", "seven_day"}:
+        out["seen"] = saved.get("seen")
+    return out
+
+
 def cmd_status_line(args: argparse.Namespace) -> int:
     """Claude Code status line: save the context window size, then show the
     owner's own status line or a short model and usage summary."""
@@ -3558,6 +3612,7 @@ def cmd_status_line(args: argparse.Namespace) -> int:
                 os.makedirs(CONTEXT_DIR, exist_ok=True)
                 atomic_write_json(path, info)
             summary = f"{info['model']} · {info['used'] * 100 / info['total']:.1f}%"
+        save_claude_usage(data)
     except (ValueError, TypeError, AttributeError, OSError):
         pass
     if args.then:
@@ -4219,6 +4274,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return
             if parsed.path == "/api/machine":
                 self._json(machine_stats())
+                return
+            if parsed.path == "/api/usage":
+                self._json(read_claude_usage())
                 return
             if parsed.path == "/api/whisper-settings":
                 self._json(public_whisper_settings(read_whisper_settings()))
