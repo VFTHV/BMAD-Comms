@@ -3270,6 +3270,150 @@ def _context_loop() -> None:
         time.sleep(CONTEXT_INTERVAL)
 
 
+# #118: machine load for the sidebar panel. Read-only and cheap: a few Mac
+# system calls, cached for 2 seconds so many open pages cost one reading. Any
+# number it cannot read is None and the page hides that row (other systems).
+_machine_lock = threading.Lock()
+_machine_cache: dict = {"at": 0.0, "data": None}
+_cpu_prev: dict = {"at": 0.0, "ticks": None}
+_gpu_cores: list = []
+
+
+def _run_text(cmd: list[str], timeout: int = 4) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _cpu_ticks():
+    """Per-core (user, system, idle, nice) tick counters from the Mac kernel, or None."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import ctypes
+
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        lib.mach_host_self.restype = ctypes.c_uint
+        host = lib.mach_host_self()
+        count = ctypes.c_uint(0)
+        info = ctypes.POINTER(ctypes.c_uint)()
+        info_count = ctypes.c_uint(0)
+        rc = lib.host_processor_info(ctypes.c_uint(host), 2, ctypes.byref(count), ctypes.byref(info),
+                                     ctypes.byref(info_count))
+        if rc != 0:
+            return None
+        cores = [tuple(info[i * 4 + j] for j in range(4)) for i in range(count.value)]
+        task = ctypes.c_uint.in_dll(lib, "mach_task_self_")
+        lib.vm_deallocate(task, ctypes.cast(info, ctypes.c_void_p), ctypes.c_size_t(info_count.value * 4))
+        return cores
+    except Exception:
+        return None
+
+
+def _cpu_usage():
+    """{"percent", "cores": [percent per core]} since the last reading, or None."""
+    now = time.time()
+    ticks = _cpu_ticks()
+    if not ticks:
+        return None
+    prev_at, prev = _cpu_prev["at"], _cpu_prev["ticks"]
+    if not prev or len(prev) != len(ticks) or now - prev_at > 30:
+        time.sleep(0.4)
+        prev, prev_at, ticks = ticks, now, (_cpu_ticks() or ticks)
+        now = time.time()
+    per_core = []
+    for before, after in zip(prev, ticks):
+        delta = [(after[i] - before[i]) & 0xFFFFFFFF for i in range(4)]
+        total = sum(delta)
+        per_core.append(round(100.0 * (total - delta[2]) / total, 1) if total else 0.0)
+    _cpu_prev["at"], _cpu_prev["ticks"] = now, ticks
+    return {"percent": round(sum(per_core) / len(per_core), 1), "cores": per_core}
+
+
+def _gpu_usage():
+    out = _run_text(["ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"])
+    levels = [int(v) for v in re.findall(r'"Device Utilization %"\s*=\s*(\d+)', out)]
+    if not levels:
+        return None
+    if not _gpu_cores:
+        found = re.search(r'"gpu-core-count"\s*=\s*(\d+)', _run_text(["ioreg", "-r", "-w", "0", "-c", "AGXAccelerator"]))
+        _gpu_cores.append(int(found.group(1)) if found else 0)
+    return {"percent": max(levels), "cores": _gpu_cores[0] or None}
+
+
+def _memory_usage():
+    try:
+        total = int(_run_text(["sysctl", "-n", "hw.memsize"]).strip())
+    except ValueError:
+        return None
+    out = _run_text(["vm_stat"])
+    page = re.search(r"page size of (\d+) bytes", out)
+    page_size = int(page.group(1)) if page else 16384
+
+    def pages(label: str) -> int:
+        found = re.search(re.escape(label) + r":\s+(\d+)", out)
+        return int(found.group(1)) if found else 0
+
+    # Like Activity Monitor: app memory + wired + compressed.
+    used = (pages("Anonymous pages") - pages("Pages purgeable") + pages("Pages wired down")
+            + pages("Pages occupied by compressor")) * page_size
+    level = _run_text(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"]).strip()
+    swap = re.search(r"used = ([\d.]+)([MG])", _run_text(["sysctl", "-n", "vm.swapusage"]))
+    swap_bytes = int(float(swap.group(1)) * (1024 ** 3 if swap.group(2) == "G" else 1024 ** 2)) if swap else None
+    return {"used": max(0, min(used, total)), "total": total, "swap_used": swap_bytes,
+            "pressure": {"1": "normal", "2": "warning", "4": "critical"}.get(level)}
+
+
+def _disk_usage():
+    for path in ("/System/Volumes/Data", "/"):
+        try:
+            usage = shutil.disk_usage(path)
+            return {"free": usage.free, "total": usage.total}
+        except OSError:
+            continue
+    return None
+
+
+def _agent_usage():
+    """The Claude Code / Cursor agent programs running on this Mac (every chat)."""
+    out = _run_text(["ps", "-axo", "pcpu=,rss=,comm="])
+    count, cpu, rss_kb = 0, 0.0, 0
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) < 3:
+            continue
+        program = os.path.basename(parts[2].strip())
+        if program in ("claude", "cursor-agent"):
+            count += 1
+            try:
+                cpu += float(parts[0])
+                rss_kb += int(parts[1])
+            except ValueError:
+                pass
+    return {"count": count, "cpu": round(cpu, 1), "memory": rss_kb * 1024}
+
+
+def machine_stats() -> dict:
+    with _machine_lock:
+        now = time.time()
+        if _machine_cache["data"] and now - _machine_cache["at"] < 2:
+            return _machine_cache["data"]
+        cpu = _cpu_usage()
+        data = {
+            "cpu": cpu,
+            "cpu_count": len(cpu["cores"]) if cpu else os.cpu_count(),
+            "gpu": _gpu_usage() if sys.platform == "darwin" else None,
+            "memory": _memory_usage() if sys.platform == "darwin" else None,
+            "disk": _disk_usage(),
+            "load": [round(v, 2) for v in os.getloadavg()] if hasattr(os, "getloadavg") else None,
+            "agents": _agent_usage(),
+            "at": now,
+        }
+        _machine_cache["at"], _machine_cache["data"] = time.time(), data
+        return data
+
+
 def state_with_context() -> dict:
     state = read_state()
     for pid, ctx in list(_context_cache.items()):
@@ -4063,6 +4207,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return
             if parsed.path == "/api/state":
                 self._json(state_with_context())
+                return
+            if parsed.path == "/api/machine":
+                self._json(machine_stats())
                 return
             if parsed.path == "/api/whisper-settings":
                 self._json(public_whisper_settings(read_whisper_settings()))

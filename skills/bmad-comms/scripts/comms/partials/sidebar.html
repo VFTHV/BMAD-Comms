@@ -14,6 +14,27 @@
   </button>
   <div id="agents"></div>
   <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Turn on Messages to me to see only what is sent to you. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working (with what it's doing, if the agent said), grey = offline.</div>
+  <section class="machine" id="machine" aria-label="This computer" hidden>
+    <h2>This computer</h2>
+    <div class="machine-row" id="machineCpu" hidden>
+      <span class="machine-label">CPU</span><span class="machine-value"></span>
+      <span class="machine-bar"><i></i></span>
+      <span class="machine-cores" aria-hidden="true"></span>
+    </div>
+    <div class="machine-row" id="machineGpu" hidden>
+      <span class="machine-label">GPU</span><span class="machine-value"></span>
+      <span class="machine-bar"><i></i></span>
+    </div>
+    <div class="machine-row" id="machineMem" hidden>
+      <span class="machine-label">Memory</span><span class="machine-value"></span>
+      <span class="machine-bar"><i></i></span>
+    </div>
+    <div class="machine-row" id="machineDisk" hidden>
+      <span class="machine-label">Disk</span><span class="machine-value"></span>
+      <span class="machine-bar"><i></i></span>
+    </div>
+    <div class="machine-agents" id="machineAgents" hidden></div>
+  </section>
 </aside>
 <div class="split-handle" id="sidebarHandle" title="Drag to resize participants"></div>
 <div id="agentMenu" hidden>

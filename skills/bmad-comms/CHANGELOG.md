@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #118
+
+- **Date:** 2026-12-31
+- **Tickets:** #118
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/15b-machine.js` (new), `partials/sidebar.html`, `css/sidebar.css`, `index.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** "This computer" panel at the bottom of the sidebar: CPU, GPU, memory, disk and agents
+- **Body:** The chat server has a read-only `GET /api/machine` and the sidebar shows it under the participants, pinned to the bottom (also in the phone drawer): CPU as a percent with one small bar per core, GPU busy percent with its core count, memory used of total (the bar and label turn amber / red with the Mac's memory pressure, a tooltip shows swap), free disk space on the main volume, and how many Claude Code / Cursor agent programs run on the Mac (all chats together) with the CPU and memory they take. Bars turn amber at 70% and red at 90% (memory 75 / 90, disk 85 / 95). The page reads it every 5 seconds while the tab is visible; the server reads the Mac at most once every 2 seconds however many pages are open (about 0.1 s). A number that cannot be read (another system, an old chat server without the endpoint) hides its row, or the whole panel.
+
 ## 2026-12-30 — #116
 
 - **Date:** 2026-12-30
