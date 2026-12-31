@@ -1,4 +1,4 @@
-// #109: Read aloud with the device's own voice (speechSynthesis). The text is cut
+// #109, #127: Read aloud with the device's own voice (speechSynthesis), with Pause / Play and Stop. The text is cut
 // at sentence ends into short pieces that are queued one after another, so a long
 // message is not cut off by the browser. Secrets are never read out
 // (messageText says "hidden").
@@ -46,8 +46,18 @@ let speechRun = 0;              // bumped by every start/stop; a stale run notic
 
 const stopReadAloud = () => {
   speechRun += 1;
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.resume();   // a cancel while paused can leave the next speech paused
+  }
   resetSpeakButton();
+};
+
+const togglePauseReadAloud = () => {
+  if (!speakingButton || !("speechSynthesis" in window)) return;
+  speechPaused = !speechPaused;
+  if (speechPaused) window.speechSynthesis.pause(); else window.speechSynthesis.resume();
+  paintSpeakButton();
 };
 
 const speakWithDevice = (pieces) => new Promise((resolve) => {
@@ -65,10 +75,19 @@ const startReadAloud = (btn, text) => {
   stopReadAloud();
   const run = speechRun;
   speakingButton = btn;
-  btn.innerHTML = ICON_STOP;
+  speechPaused = false;
   btn.classList.add("active");
-  btn.setAttribute("aria-label", "Stop reading");
-  btn.title = "Stop";
+  paintSpeakButton();
+  const stop = document.createElement("button");
+  stop.type = "button";
+  stop.className = "msg-action";
+  stop.dataset.act = "speak-stop";
+  stop.setAttribute("aria-label", "Stop reading");
+  stop.title = "Stop";
+  stop.innerHTML = ICON_STOP;
+  btn.after(stop);
+  speakingStopButton = stop;
+  if (btn.parentElement) btn.parentElement.classList.add("speaking");
   speakWithDevice(pieces).finally(() => {
     if (run === speechRun && speakingButton === btn) resetSpeakButton();
   });

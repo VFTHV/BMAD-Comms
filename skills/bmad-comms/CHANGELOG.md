@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #127
+
+- **Date:** 2026-12-31
+- **Tickets:** #127
+- **Files:** `scripts/comms/js/06-messages.js`, `js/06b-read-aloud.js`, `js/15b-machine.js`, `partials/sidebar.html`, `css/messages.css`, `css/sidebar.css`, `CHANGELOG.md`
+- **Title:** Read aloud has Pause / Play and Stop; the "This computer" panel is a remembered accordion
+- **Body:** While a message is read aloud its speaker button turns into Pause, and a Stop button appears next to it (the row stays fully visible while it speaks). Pause calls `speechSynthesis.pause()` and the button becomes Play; Play resumes from where it stopped. Stop, or the end of the text, removes both and brings the speaker back; starting another message stops the first. Stopping also calls `resume()` after `cancel()` so a cancel while paused cannot leave the next speech paused. The "This computer" panel is an accordion: closed by default, and open / closed is saved per chat in localStorage (`bmad-comms-machine-open`, keyed like the filter), so a refresh keeps it. While it is closed it is read once, to know whether there is data, and not polled; opening it reads at once and then every 5 seconds.
+
 ## 2026-12-31 — #125
 
 - **Date:** 2026-12-31

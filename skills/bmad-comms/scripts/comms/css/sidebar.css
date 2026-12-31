@@ -184,7 +184,34 @@ aside h2 {
   z-index: 2;
 }
 .machine[hidden], .machine [hidden] { display: none; }
-.machine h2 { margin-bottom: 6px; }
+.machine h2 { margin: 0; }
+.machine-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.machine-toggle:hover { color: var(--text); }
+.machine-chevron {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.machine-toggle[aria-expanded="true"] .machine-chevron { transform: rotate(45deg); }
+.machine-body { margin-top: 8px; }
 .machine-row {
   display: grid;
   grid-template-columns: auto 1fr;

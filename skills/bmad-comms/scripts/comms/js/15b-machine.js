@@ -2,9 +2,21 @@
 // every 5 seconds (not while the tab is hidden) and shows CPU, GPU, memory,
 // disk and the agent programs. A number the server could not read hides its row.
 const machineBox = $("machine");
+const machineToggle = $("machineToggle");
+const machineBody = $("machineBody");
 const MACHINE_EVERY_MS = 5000;
 let machineTimer = null;
 let machineBusy = false;
+
+// #127: the panel is an accordion, closed by default; open or closed is kept per
+// chat in localStorage (keyed like the filter, 04-filter.js).
+const machineKey = `bmad-comms-machine-open${location.protocol === "file:" ? `-${DEFAULT_PORT}` : ""}${HUB_CHAT_ID ? `-${HUB_CHAT_ID}` : ""}`;
+let machineOpen = (() => { try { return localStorage.getItem(machineKey) === "1"; } catch { return false; } })();
+const paintMachineOpen = () => {
+  machineToggle.setAttribute("aria-expanded", machineOpen ? "true" : "false");
+  machineBody.hidden = !machineOpen;
+};
+paintMachineOpen();
 
 const gigabytes = (bytes) => {
   const gb = bytes / 1073741824;
@@ -75,11 +87,13 @@ const renderMachine = (m) => {
   machineBox.hidden = !any;
 };
 
+let machineChecked = false;   // closed: read once to learn whether the panel has data, then only when open
 const refreshMachine = async () => {
-  if (machineBusy || document.hidden) return;
+  if (machineBusy || document.hidden || (!machineOpen && machineChecked)) return;
   machineBusy = true;
   try {
     renderMachine(await getJson("/api/machine"));
+    machineChecked = true;
   } catch (err) {
     // An older chat server has no /api/machine: keep the panel hidden.
   } finally {
@@ -87,6 +101,12 @@ const refreshMachine = async () => {
   }
 };
 
+machineToggle.addEventListener("click", () => {
+  machineOpen = !machineOpen;
+  try { localStorage.setItem(machineKey, machineOpen ? "1" : "0"); } catch {}
+  paintMachineOpen();
+  if (machineOpen) refreshMachine();
+});
 refreshMachine();
 machineTimer = setInterval(refreshMachine, MACHINE_EVERY_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMachine(); });

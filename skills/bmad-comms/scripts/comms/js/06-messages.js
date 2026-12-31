@@ -8,6 +8,8 @@ const ICON_CHECK = svgIcon('<path d="M5 12.5 10 17 19 7"/>');
 const ICON_SPEAK = svgIcon('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>');
 const ICON_REPLY = svgIcon('<path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>');
 const ICON_STOP = svgIcon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>');
+const ICON_PAUSE = svgIcon('<rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/>');
+const ICON_PLAY = svgIcon('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>');
 
 // #105: values of the {{secret:name}} placeholders shown in the chat. Fetched
 // when a message appears, kept only in memory, never written into the page text.
@@ -62,14 +64,27 @@ const copyText = async (text) => {
   if (!ok) throw new Error("copy blocked");
 };
 
+// #127: while a message is read aloud its speak button becomes Pause / Play and
+// a Stop button appears next to it; stopping (or the end) brings back the speaker.
 let speakingButton = null;
+let speakingStopButton = null;
+let speechPaused = false;
+const paintSpeakButton = () => {
+  if (!speakingButton) return;
+  speakingButton.innerHTML = speechPaused ? ICON_PLAY : ICON_PAUSE;
+  speakingButton.setAttribute("aria-label", speechPaused ? "Resume reading" : "Pause reading");
+  speakingButton.title = speechPaused ? "Resume" : "Pause";
+};
 const resetSpeakButton = () => {
+  if (speakingStopButton) { speakingStopButton.remove(); speakingStopButton = null; }
   if (!speakingButton) return;
   speakingButton.innerHTML = ICON_SPEAK;
   speakingButton.classList.remove("active");
   speakingButton.setAttribute("aria-label", "Read message aloud");
   speakingButton.title = "Read aloud";
+  if (speakingButton.parentElement) speakingButton.parentElement.classList.remove("speaking");
   speakingButton = null;
+  speechPaused = false;
 };
 
 messagesEl.addEventListener("click", async (ev) => {
@@ -78,6 +93,10 @@ messagesEl.addEventListener("click", async (ev) => {
   const msgEl = btn.closest(".msg");
   if (btn.dataset.act === "reply") {
     if (msgEl) startReply(msgEl);
+    return;
+  }
+  if (btn.dataset.act === "speak-stop") {
+    stopReadAloud();
     return;
   }
   const isCopy = btn.dataset.act === "copy";
@@ -105,9 +124,11 @@ messagesEl.addEventListener("click", async (ev) => {
     btn.title = "This browser cannot read aloud";
     return;
   }
-  const wasThis = speakingButton === btn;
+  if (speakingButton === btn) {   // the same button again: pause or resume
+    togglePauseReadAloud();
+    return;
+  }
   stopReadAloud();
-  if (wasThis) return;  // second tap stops it
   startReadAloud(btn, text);
 });
 
