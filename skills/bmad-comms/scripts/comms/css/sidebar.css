@@ -171,18 +171,21 @@ aside h2 {
 /* #118: machine load, pinned to the bottom of the participants list */
 #sidebar { display: flex; flex-direction: column; }
 #sidebar > * { flex: none; }
-.machine {
+.sidebar-bottom {
   margin-top: auto;
   position: sticky;
   bottom: -14px;
   margin-left: -12px;
   margin-right: -12px;
   margin-bottom: -14px;
+  z-index: 2;
+}
+.machine {
   padding: 10px 12px 14px;
   background: var(--panel);
   border-top: 1px solid var(--border);
-  z-index: 2;
 }
+.usage-reset { grid-column: 1 / -1; font-size: 11px; color: var(--muted); margin-top: -2px; }
 .machine[hidden], .machine [hidden] { display: none; }
 .machine h2 { margin: 0; }
 .machine-toggle {

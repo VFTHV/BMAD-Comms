@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #129
+
+- **Date:** 2026-12-31
+- **Tickets:** #129
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/15b-machine.js`, `js/15c-usage.js`, `index.html`, `partials/sidebar.html`, `css/sidebar.css`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Claude usage (5-hour and weekly limit) in the sidebar, as a remembered accordion
+- **Body:** Claude Code's status-line data, which `bridge.py status-line` already receives for every agent, can carry `rate_limits` (percent used and reset time for the 5-hour and the 7-day window; subscription plans only). `save_claude_usage` keeps them in `<bridge>/.claude_usage.json` (rewritten when a number changes, or once a minute), `GET /api/usage` serves them with the server clock, and a new "Claude usage" accordion under "This computer" shows two bars with "Resets in 2h 05m" and "Updated just now". It is hidden until the numbers exist, so a plan that does not report them shows nothing. A window whose reset time has passed shows "reset". Both panels now sit in `.sidebar-bottom`, and `bindAccordion` (in `15b-machine.js`) is the shared open / closed code (state in localStorage per chat). No key or login token is used. Cursor usage is not included: it has no API for personal plans.
+
 ## 2026-12-31 — #127
 
 - **Date:** 2026-12-31
