@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #122, #123
+
+- **Date:** 2026-12-31
+- **Tickets:** #122, #123
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/06b-read-aloud.js`, `js/06-messages.js`, `js/13-recording.js`, `js/04-filter.js`, `partials/composer.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Azure speech removed (Read aloud is the device voice only); the participant filter keeps the owner's own messages
+- **Body:** #122: the Azure speech work of #109 is gone: `synthesize_speech`, `POST /api/tts` (now 404), the `speechKey`, `speechRegion`, `speechVoice`, `useMicrosoftVoice` and `speechEndpoint` settings, the four Azure fields in the Recording settings panel, and the Microsoft-voice path with its lookahead, audio unlock and fallback in `06b-read-aloud.js`. Read aloud still cuts the text at sentence ends (pieces of up to 300 characters) and queues them on the device's own voice, so long messages are not cut off. The settings reader ignores the old keys, so a key left in a chat's `.whisper_settings.json` is removed the next time settings are saved. #123: when one or more participants are selected in the sidebar, messages sent by `user` (the owner) are no longer hidden; the other rules are unchanged, and "Messages to me" still shows only what is addressed to the owner.
+
 ## 2026-12-31 — #120
 
 - **Date:** 2026-12-31

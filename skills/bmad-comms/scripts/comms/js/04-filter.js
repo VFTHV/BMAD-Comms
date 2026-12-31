@@ -47,6 +47,7 @@ const messageIsToMe = (toParts) =>
 
 const messageMatchesFilter = (from, toParts, selected) => {
   if (!selected.size) return true;
+  if (from === "user") return true;   // #123: the owner's own messages stay visible
   if (selected.has(from || "unknown")) return true;
   const parts = Array.isArray(toParts) ? toParts : parseRecipients(toParts);
   if (parts.some((part) => part === "all" || part === "both")) return true;

@@ -3,10 +3,6 @@ let whisperSettings = {
   pasteIntoChat: true,
   copyToClipboard: true,
   hotkeys: { record: "Control+R", pause: "Control+P" },
-  hasSpeechKey: false,
-  useMicrosoftVoice: true,
-  speechRegion: "eastus",
-  speechVoice: "en-US-AvaMultilingualNeural",
 };
 let mediaStream = null;
 let mediaRecorder = null;
@@ -118,10 +114,6 @@ const loadWhisperSettings = async () => {
     $("hotkeyRecord").value = whisperSettings.hotkeys.record || "Control+R";
     $("hotkeyPause").value = whisperSettings.hotkeys.pause || "Control+P";
     $("whisperApiKey").placeholder = whisperSettings.hasKey ? "saved on this machine" : "sk-...";
-    $("useMsVoice").checked = whisperSettings.useMicrosoftVoice !== false;
-    $("speechRegion").value = whisperSettings.speechRegion || "eastus";
-    $("speechVoice").value = whisperSettings.speechVoice || "en-US-AvaMultilingualNeural";
-    $("speechKey").placeholder = whisperSettings.hasSpeechKey ? "saved on this machine" : "paste the key";
   } catch {}
 };
 
@@ -351,11 +343,9 @@ const saveTranscriptToggles = async () => {
       body: JSON.stringify({
         pasteIntoChat: whisperSettings.pasteIntoChat,
         copyToClipboard: whisperSettings.copyToClipboard,
-        useMicrosoftVoice: $("useMsVoice").checked,
       }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    whisperSettings.useMicrosoftVoice = $("useMsVoice").checked;
     $("settingsHint").textContent = "Saved.";
   } catch (err) {
     errorText.textContent = `Settings failed: ${err.message}`;
@@ -363,15 +353,11 @@ const saveTranscriptToggles = async () => {
 };
 $("pasteTranscript").addEventListener("change", saveTranscriptToggles);
 $("copyTranscript").addEventListener("change", saveTranscriptToggles);
-$("useMsVoice").addEventListener("change", saveTranscriptToggles);
 
 $("saveSettingsBtn").addEventListener("click", async () => {
   const body = {
     pasteIntoChat: $("pasteTranscript").checked,
     copyToClipboard: $("copyTranscript").checked,
-    useMicrosoftVoice: $("useMsVoice").checked,
-    speechRegion: $("speechRegion").value.trim(),
-    speechVoice: $("speechVoice").value.trim(),
     hotkeys: {
       record: $("hotkeyRecord").value.trim() || "Control+R",
       pause: $("hotkeyPause").value.trim() || "Control+P",
@@ -379,8 +365,6 @@ $("saveSettingsBtn").addEventListener("click", async () => {
   };
   const key = $("whisperApiKey").value.trim();
   if (key) body.apiKey = key;
-  const speechKey = $("speechKey").value.trim();
-  if (speechKey) body.speechKey = speechKey;
   try {
     const res = await fetch(API_BASE + "/api/whisper-settings", {
       method: "POST",
@@ -390,8 +374,6 @@ $("saveSettingsBtn").addEventListener("click", async () => {
     const payload = await res.json();
     if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
     $("whisperApiKey").value = "";
-    $("speechKey").value = "";
-    speechBlockedByBrowser = false;
     await loadWhisperSettings();
     $("settingsHint").textContent = "Settings saved on this machine.";
   } catch (err) {
