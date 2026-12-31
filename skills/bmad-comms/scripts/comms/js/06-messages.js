@@ -1,5 +1,5 @@
 // BC-066: Copy and Read aloud under each message (message text only, not
-// details). Read aloud uses a Microsoft voice when a key is saved (06b-read-aloud.js), else the device's own voice (speechSynthesis), which
+// details). Read aloud uses the device's own voice (speechSynthesis, 06b-read-aloud.js), which
 // works on the Mac and on the iPhone, over http too.
 const svgIcon = (body) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -101,7 +101,7 @@ messagesEl.addEventListener("click", async (ev) => {
     }, 1500);
     return;
   }
-  if (!useMicrosoftVoice() && !("speechSynthesis" in window)) {
+  if (!("speechSynthesis" in window)) {
     btn.title = "This browser cannot read aloud";
     return;
   }

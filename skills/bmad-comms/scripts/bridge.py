@@ -37,7 +37,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import Request, urlopen
-from xml.sax.saxutils import escape as xml_escape
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(BASE_DIR, "state.json")
@@ -57,15 +56,7 @@ DEFAULT_WHISPER_SETTINGS = {
     "hotkeys": {"record": "Control+R", "pause": "Control+P"},
     "endpoint": "https://api.openai.com/v1/audio/transcriptions",
     "model": "whisper-1",
-    # #109: Read aloud with a Microsoft neural voice (Azure AI Speech).
-    "speechKey": "",
-    "speechRegion": "eastus",
-    "speechVoice": "en-US-AvaMultilingualNeural",
-    "useMicrosoftVoice": True,
 }
-SPEECH_REGION_RE = re.compile(r"^[a-z0-9-]{2,30}$")
-SPEECH_VOICE_RE = re.compile(r"^[A-Za-z]{2,3}-[A-Za-z0-9]{2,8}-[A-Za-z0-9-]{2,60}$")
-MAX_TTS_CHARS = 1800
 
 POLL_INTERVAL = 1.0
 HEARTBEAT_INTERVAL = 15.0
@@ -3850,17 +3841,6 @@ def read_whisper_settings() -> dict:
             settings["endpoint"] = stored["endpoint"].strip()
         if isinstance(stored.get("model"), str) and stored["model"].strip():
             settings["model"] = stored["model"].strip()
-        if isinstance(stored.get("speechKey"), str):
-            settings["speechKey"] = stored["speechKey"]
-        if isinstance(stored.get("speechRegion"), str) and SPEECH_REGION_RE.match(stored["speechRegion"]):
-            settings["speechRegion"] = stored["speechRegion"]
-        if isinstance(stored.get("speechVoice"), str) and SPEECH_VOICE_RE.match(stored["speechVoice"]):
-            settings["speechVoice"] = stored["speechVoice"]
-        if "useMicrosoftVoice" in stored:
-            settings["useMicrosoftVoice"] = bool(stored["useMicrosoftVoice"])
-        # Test hook, not offered in the page: send speech requests to this URL instead.
-        if isinstance(stored.get("speechEndpoint"), str) and stored["speechEndpoint"].strip():
-            settings["speechEndpoint"] = stored["speechEndpoint"].strip()
     return settings
 
 
@@ -3872,10 +3852,6 @@ def public_whisper_settings(settings: dict) -> dict:
         "hotkeys": dict(settings.get("hotkeys") or {}),
         "endpoint": settings.get("endpoint") or DEFAULT_WHISPER_SETTINGS["endpoint"],
         "model": settings.get("model") or DEFAULT_WHISPER_SETTINGS["model"],
-        "hasSpeechKey": bool(settings.get("speechKey")),
-        "speechRegion": settings.get("speechRegion") or DEFAULT_WHISPER_SETTINGS["speechRegion"],
-        "speechVoice": settings.get("speechVoice") or DEFAULT_WHISPER_SETTINGS["speechVoice"],
-        "useMicrosoftVoice": bool(settings.get("useMicrosoftVoice", True)),
     }
 
 
@@ -3887,20 +3863,6 @@ def write_whisper_settings(update: dict) -> dict:
         settings["pasteIntoChat"] = bool(update["pasteIntoChat"])
     if "copyToClipboard" in update:
         settings["copyToClipboard"] = bool(update["copyToClipboard"])
-    if isinstance(update.get("speechKey"), str) and update["speechKey"].strip():
-        settings["speechKey"] = update["speechKey"].strip()
-    if isinstance(update.get("speechRegion"), str) and update["speechRegion"].strip():
-        region = update["speechRegion"].strip().lower()
-        if not SPEECH_REGION_RE.match(region):
-            raise ValueError("the region looks like eastus or westeurope")
-        settings["speechRegion"] = region
-    if isinstance(update.get("speechVoice"), str) and update["speechVoice"].strip():
-        voice = update["speechVoice"].strip()
-        if not SPEECH_VOICE_RE.match(voice):
-            raise ValueError("the voice looks like en-US-AvaMultilingualNeural")
-        settings["speechVoice"] = voice
-    if "useMicrosoftVoice" in update:
-        settings["useMicrosoftVoice"] = bool(update["useMicrosoftVoice"])
     hotkeys = update.get("hotkeys")
     if isinstance(hotkeys, dict):
         if isinstance(hotkeys.get("record"), str) and hotkeys["record"].strip():
@@ -3988,55 +3950,6 @@ def whisper_ssl_context() -> ssl.SSLContext:
                 context.load_verify_locations(cafile=cafile)
                 break
         return context
-
-
-def synthesize_speech(text: str) -> tuple[bytes, str]:
-    """Speak `text` with the Azure AI Speech REST API (#109). Returns audio bytes
-    and their MIME type. The key never leaves this machine except in the request
-    header to Microsoft."""
-    settings = read_whisper_settings()
-    key = settings.get("speechKey") or ""
-    if not key:
-        raise ValueError("no Azure Speech key is saved")
-    if not settings.get("useMicrosoftVoice", True):
-        raise ValueError("the Microsoft voice is switched off")
-    text = (text or "").strip()
-    if not text:
-        raise ValueError("nothing to say")
-    if len(text) > MAX_TTS_CHARS:
-        raise ValueError(f"text is longer than {MAX_TTS_CHARS} characters; send it in pieces")
-    voice = settings.get("speechVoice") or DEFAULT_WHISPER_SETTINGS["speechVoice"]
-    lang = "-".join(voice.split("-")[:2])
-    ssml = (f"<speak version='1.0' xml:lang='{xml_escape(lang)}'>"
-            f"<voice name='{xml_escape(voice)}'>{xml_escape(text)}</voice></speak>")
-    region = settings.get("speechRegion") or DEFAULT_WHISPER_SETTINGS["speechRegion"]
-    url = settings.get("speechEndpoint") or f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
-    req = Request(
-        url,
-        data=ssml.encode("utf-8"),
-        method="POST",
-        headers={
-            "Ocp-Apim-Subscription-Key": key,
-            "Content-Type": "application/ssml+xml",
-            "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
-            "User-Agent": "bmad-comms",
-        },
-    )
-    try:
-        with urlopen(req, timeout=30, context=whisper_ssl_context()) as resp:
-            audio = resp.read()
-            mime = resp.headers.get_content_type() or "audio/mpeg"
-    except HTTPError as exc:
-        if exc.code in (401, 403):
-            raise ValueError("Microsoft refused the key: check the key and region") from exc
-        if exc.code == 429:
-            raise ValueError("Microsoft says too many requests; try again in a moment") from exc
-        raise ValueError(f"the speech service returned HTTP {exc.code}") from exc
-    except (URLError, OSError) as exc:
-        raise ValueError("could not reach the Microsoft speech service") from exc
-    if not audio:
-        raise ValueError("the speech service returned no audio")
-    return audio, mime if mime.startswith("audio/") else "audio/mpeg"
 
 
 def transcribe_audio(mime: str, raw: bytes) -> str:
@@ -4383,24 +4296,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     self._json({"error": str(exc)}, code=500)
                     return
                 self._json(public_whisper_settings(settings))
-                return
-            if parsed.path == "/api/tts":
-                payload, err = self._read_json(20_000)
-                if err:
-                    self._json({"error": err}, code=400)
-                    return
-                try:
-                    audio, mime = synthesize_speech(str(payload.get("text") or ""))
-                except ValueError as exc:
-                    self._json({"error": str(exc)}, code=400)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", mime)
-                self.send_header("Cache-Control", "no-store")
-                self._cors()
-                self.send_header("Content-Length", str(len(audio)))
-                self.end_headers()
-                self.wfile.write(audio)
                 return
             if parsed.path == "/api/transcribe":
                 payload, err = self._read_json(MAX_AUDIO_BYTES * 2)
