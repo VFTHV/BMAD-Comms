@@ -272,7 +272,7 @@ button.msg-action.done { color: var(--ok, #16a34a); }
 button.msg-action.active { color: var(--accent); }
 @media (hover: hover) {
   .msg .msg-actions { opacity: 0.55; transition: opacity 120ms ease; }
-  .msg:hover .msg-actions, .msg .msg-actions:focus-within { opacity: 1; }
+  .msg:hover .msg-actions, .msg .msg-actions:focus-within, .msg .msg-actions.speaking { opacity: 1; }
 }
 /* BC-062 */
 .via-terminal {
