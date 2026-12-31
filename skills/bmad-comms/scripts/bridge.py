@@ -3414,6 +3414,102 @@ def machine_stats() -> dict:
         return data
 
 
+# #120: the machine-health check Felix (sys-admin) runs at join and on every
+# wake-up. It reads the same numbers as the sidebar panel and compares them with
+# fixed thresholds; it never changes anything on the machine.
+MACHINE_LEVELS = ("heads-up", "warning", "urgent")
+
+
+def _top_memory(limit: int = 5) -> list:
+    """Programs using the most memory, grouped by application (names only, no command lines)."""
+    out = _run_text(["ps", "-axo", "rss=,comm="])
+    groups: dict = {}
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        path = parts[1].strip()
+        app = re.search(r"/([^/]+)\.app/", path)
+        name = app.group(1) if app else os.path.basename(path)
+        if "Google Chrome" in path:
+            name = "Google Chrome"
+        elif "Cursor" in path:
+            name = "Cursor"
+        elif os.path.basename(path) == "claude" or "/Claude.app/" in path:
+            name = "Claude (desktop app and agents)"
+        elif "Virtualization.VirtualMachine" in path:
+            name = "Virtual machine (Claude app or Docker)"
+        total, count = groups.get(name, (0, 0))
+        groups[name] = (total + int(parts[0]), count + 1)
+    ranked = sorted(groups.items(), key=lambda item: item[1][0], reverse=True)[:limit]
+    return [{"name": name, "mb": round(kb / 1024), "processes": count} for name, (kb, count) in ranked]
+
+
+def machine_findings(stats: dict) -> list:
+    """[{level, what, fix}] for everything over a threshold, worst first."""
+    found = []
+    gb = 1073741824
+    disk = stats.get("disk")
+    if disk:
+        free = disk["free"] / gb
+        level = "urgent" if free < 10 else "warning" if free < 20 else "heads-up" if free < 30 else None
+        if level:
+            found.append({"level": level, "what": f"Disk: {free:.0f} GB free of {disk['total'] / gb:.0f} GB",
+                          "fix": "Empty the Trash; run `npm cache clean --force` (it refills on its own), `xcrun simctl delete unavailable` and `brew cleanup`; delete node_modules and worktrees of branches that are merged; check what the Claude and Cursor app folders in ~/Library/Application Support hold. Ask the owner before deleting anything."})
+    mem = stats.get("memory")
+    if mem:
+        used = 100 * mem["used"] / mem["total"]
+        swap = (mem.get("swap_used") or 0) / gb
+        pressure = mem.get("pressure")
+        level = ("urgent" if pressure == "critical" or used >= 95 else
+                 "warning" if swap >= 6 or used >= 90 else
+                 "heads-up" if pressure == "warning" or used >= 85 else None)
+        if level:
+            found.append({"level": level,
+                          "what": f"Memory: {mem['used'] / gb:.1f} of {mem['total'] / gb:.0f} GB used, pressure {pressure or 'unknown'}, {swap:.1f} GB swapped to disk",
+                          "fix": "Quit what the top list shows that is not needed (browser tabs, Docker Desktop, a second editor window); stop or kick agents and dev servers nobody is using (`stop-chat` on an idle chat); a restart clears memory that has been held for weeks."})
+    cpu = stats.get("cpu")
+    if cpu and cpu["percent"] >= 90:
+        found.append({"level": "warning", "what": f"CPU: {cpu['percent']:.0f}% busy over the last seconds",
+                      "fix": "Find the busy program with `ps -axo pcpu,comm | sort -rn | head`; a stuck test run or dev server is the usual cause."})
+    agents = stats.get("agents") or {}
+    if agents.get("count", 0) > 12:
+        found.append({"level": "heads-up", "what": f"{agents['count']} agent programs are running on this Mac",
+                      "fix": "Kick the agents whose work is finished (orchestrator or sys-admin runs `kick`)."})
+    order = {name: i for i, name in enumerate(reversed(MACHINE_LEVELS))}
+    return sorted(found, key=lambda item: order[item["level"]])
+
+
+def cmd_machine(args: argparse.Namespace) -> int:
+    """Print the machine numbers and any threshold that is crossed."""
+    _cpu_usage()
+    time.sleep(3)   # a 3 second CPU average, not a single instant
+    stats = machine_stats()
+    findings = machine_findings(stats)
+    top = _top_memory()
+    if args.json:
+        print(json.dumps({"stats": stats, "findings": findings, "top_memory": top}, indent=2))
+        return 0
+    gb = 1073741824
+    cpu, gpu, mem, disk, agents = (stats.get(k) for k in ("cpu", "gpu", "memory", "disk", "agents"))
+    if cpu:
+        print(f"CPU: {cpu['percent']:.0f}% of {stats['cpu_count']} cores")
+    if gpu:
+        print(f"GPU: {gpu['percent']}% busy")
+    if mem:
+        print(f"Memory: {mem['used'] / gb:.1f} of {mem['total'] / gb:.0f} GB, pressure {mem.get('pressure')}, swap {(mem.get('swap_used') or 0) / gb:.1f} GB")
+    if disk:
+        print(f"Disk: {disk['free'] / gb:.0f} GB free of {disk['total'] / gb:.0f} GB")
+    if agents:
+        print(f"Agent programs: {agents['count']} ({agents['cpu']:.0f}% CPU, {agents['memory'] / gb:.1f} GB)")
+    print("Top memory: " + ", ".join(f"{t['name']} {t['mb']} MB" for t in top))
+    if not findings:
+        print("OK: nothing over a threshold.")
+    for item in findings:
+        print(f"{item['level'].upper()}: {item['what']}\n  Fix: {item['fix']}")
+    return 0
+
+
 def state_with_context() -> dict:
     state = read_state()
     for pid, ctx in list(_context_cache.items()):
@@ -4704,6 +4800,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_archive = sub.add_parser("archive", help="Copy a /tmp chat's log and handovers to ~/.bmad-comms/archive/")
     p_archive.set_defaults(func=cmd_archive)
+
+    p_machine = sub.add_parser("machine", help="CPU, GPU, memory, disk and agent load of this Mac, with any threshold that is crossed (sys-admin runs this)")
+    p_machine.add_argument("--json", action="store_true", help="Print everything as JSON")
+    p_machine.set_defaults(func=cmd_machine)
 
     p_usage = sub.add_parser("usage", help="Agents running per CLI, Claude tokens today, and the next --cli auto picks")
     p_usage.set_defaults(func=cmd_usage)

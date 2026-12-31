@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #120
+
+- **Date:** 2026-12-31
+- **Tickets:** #120
+- **Files:** `scripts/bridge.py`, `references/role-sys-admin.md`, `SKILL.md`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Felix watches the machine's health: `bridge.py machine` and thresholds
+- **Body:** Sys-admin now owns the health of the Mac the team runs on. `bridge.py machine` (also `--json`) prints CPU (a 3 second average), GPU, memory with pressure and swap, free disk, the agent programs, and the programs using the most memory (grouped by application, names only), then lists every threshold that is crossed with a fix to suggest: disk free under 30 / 20 / 10 GB (heads-up / warning / urgent), memory pressure warning or 85% used (heads-up), 6 GB swap or 90% used (warning), critical pressure or 95% used (urgent), CPU 90% or more (warning), more than 12 agent programs (heads-up). The sys-admin role file tells Felix to run it at join and every 30 minutes (his listener waits 1800 seconds), to tell the owner once per level (and the orchestrator when agents or servers are the cause), to repeat only when it gets worse or clears, and to only suggest fixes: deleting files or stopping programs he did not start needs the owner's yes. `SKILL.md` carries one line each in the roles list and the role rules, so every sys-admin knows it from the first load.
+
 ## 2026-12-31 — #118
 
 - **Date:** 2026-12-31
