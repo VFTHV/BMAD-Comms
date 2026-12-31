@@ -3,6 +3,9 @@ let whisperSettings = {
   pasteIntoChat: true,
   copyToClipboard: true,
   hotkeys: { record: "Control+R", pause: "Control+P" },
+  neuralVoice: true,
+  ttsVoice: "en-US-AvaMultilingualNeural",
+  ttsRate: 0,
 };
 let mediaStream = null;
 let mediaRecorder = null;
@@ -111,6 +114,10 @@ const loadWhisperSettings = async () => {
     whisperSettings = { ...whisperSettings, ...data, hotkeys: { ...whisperSettings.hotkeys, ...(data.hotkeys || {}) } };
     $("pasteTranscript").checked = whisperSettings.pasteIntoChat !== false;
     $("copyTranscript").checked = whisperSettings.copyToClipboard !== false;
+    $("neuralVoice").checked = whisperSettings.neuralVoice !== false;
+    $("ttsVoice").value = whisperSettings.ttsVoice || "en-US-AvaMultilingualNeural";
+    $("ttsSpeed").value = String(whisperSettings.ttsRate || 0);
+    $("ttsHint").hidden = whisperSettings.neuralInstalled !== false;
     $("hotkeyRecord").value = whisperSettings.hotkeys.record || "Control+R";
     $("hotkeyPause").value = whisperSettings.hotkeys.pause || "Control+P";
     $("whisperApiKey").placeholder = whisperSettings.hasKey ? "saved on this machine" : "sk-...";
@@ -351,6 +358,25 @@ const saveTranscriptToggles = async () => {
     errorText.textContent = `Settings failed: ${err.message}`;
   }
 };
+// #131: the Read aloud settings also apply and save as soon as they change.
+const saveReadAloudSettings = async () => {
+  const voice = $("ttsVoice").value.trim() || "en-US-AvaMultilingualNeural";
+  try {
+    const res = await fetch(API_BASE + "/api/whisper-settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ neuralVoice: $("neuralVoice").checked, ttsVoice: voice, ttsRate: Number($("ttsSpeed").value) || 0 }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+    whisperSettings = { ...whisperSettings, neuralVoice: payload.neuralVoice, ttsVoice: payload.ttsVoice, ttsRate: payload.ttsRate };
+    neuralFailedAt = 0;   // try the neural voice again after a change
+    $("settingsHint").textContent = "Saved.";
+  } catch (err) {
+    errorText.textContent = `Settings failed: ${err.message}`;
+  }
+};
+["neuralVoice", "ttsVoice", "ttsSpeed"].forEach((id) => $(id).addEventListener("change", saveReadAloudSettings));
 $("pasteTranscript").addEventListener("change", saveTranscriptToggles);
 $("copyTranscript").addEventListener("change", saveTranscriptToggles);
 

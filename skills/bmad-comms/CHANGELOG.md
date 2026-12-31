@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #131
+
+- **Date:** 2026-12-31
+- **Tickets:** #131
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/06b-read-aloud.js`, `js/06-messages.js`, `js/13-recording.js`, `partials/composer.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Read aloud with a neural voice (free edge-tts), sentence by sentence, with Pause / Play / Stop
+- **Body:** The device voice sounds poor, so Read aloud now asks the chat server for each piece of the message (`POST /api/tts`, which runs the `edge-tts` command and returns MP3) and plays the pieces in order on one `Audio` element, fetching two ahead so there is no gap. The first piece is short so speech starts fast. Pause / Play and Stop work on the audio (and still on the device voice). If edge-tts is missing or fails, the rest is read with the device voice and the page says why. New settings: neural voice on/off, voice name, reading speed. The text goes to Microsoft's online read-aloud service (no key, no account, nothing stored); install with `uv tool install edge-tts`.
+
 ## 2026-12-31 — #129
 
 - **Date:** 2026-12-31
