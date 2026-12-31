@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2026-12-31 — #133
+
+- **Date:** 2026-12-31
+- **Tickets:** #133
+- **Files:** `scripts/bridge.py`, `scripts/comms/partials/composer.html`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Read aloud finds edge-tts in `~/.bmad-comms/tools/bin`
+- **Body:** On a Mac where `~/.local` belongs to root, `uv tool install edge-tts` is refused. `find_edge_tts` now also looks in `~/.bmad-comms/tools/bin` (install there with `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`), and the settings hint shows that line.
+
 ## 2026-12-31 — #131
 
 - **Date:** 2026-12-31
