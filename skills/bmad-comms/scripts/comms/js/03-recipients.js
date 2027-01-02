@@ -22,7 +22,7 @@ const renderToPopover = () => {
         })
         .join(", ");
   toTriggerLabel.textContent = label || "all agents";
-  toTrigger.title = `Recipients: ${label || "all agents"}`;
+  toTrigger.title = `Recipients: ${label || "all agents"} (Cmd/Ctrl+Shift+←/→ cycles one at a time)`;
 };
 
 const setToSelection = (values, { syncUi = true } = {}) => {

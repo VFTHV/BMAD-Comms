@@ -33,11 +33,11 @@ const renderTranscripts = () => {
     const editing = t.id === editingTranscriptId;
     const copied = t.id === copiedTranscriptId;
     const body = editing
-      ? `<textarea class="history-edit" aria-label="Edit transcription">${esc(t.text)}</textarea>`
+      ? `<textarea class="history-edit" aria-label="Edit transcription" title="Edit transcription (Cmd/Ctrl+Enter saves, Esc cancels)">${esc(t.text)}</textarea>`
       : `<div class="history-text">${esc(t.text)}</div>`;
     const actions = editing
-      ? `<button type="button" data-act="save">Save</button>
-         <button type="button" class="history-ghost" data-act="cancel">Cancel</button>`
+      ? `<button type="button" data-act="save" title="Save (Cmd/Ctrl+Enter)">Save</button>
+         <button type="button" class="history-ghost" data-act="cancel" title="Cancel (Esc)">Cancel</button>`
       : `<button type="button" data-act="copy" class="${copied ? "copied" : ""}">${copied ? "✓ Copied" : "Copy"}</button>
          <button type="button" data-act="insert" title="Insert at the cursor in the message box">Insert</button>
          <button type="button" class="history-ghost" data-act="edit">Edit</button>

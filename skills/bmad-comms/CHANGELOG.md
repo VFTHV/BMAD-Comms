@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Per-chat desktop terminals; hotkeys in tooltips
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #439; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/12c-terminals.js`, `scripts/comms/js/13-recording.js`, `scripts/comms/js/14-transcript-history.js`, `scripts/comms/js/03-recipients.js`, `scripts/comms/partials/composer.html`, `scripts/comms/partials/bottom-panel.html`, `scripts/comms/partials/sidebar.html`, `desktop/README.md`, `references/maintaining.md`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Show only this chat's terminals in the Terminal tab; add available hotkeys to tooltips
+- **Body:** The terminal daemon stays shared by every chat, but `bridge.py` now records each desktop terminal id it creates — `run_spawn` agent terminals and `create_desktop_shell` ('+') shells — in `<BRIDGE_DIR>/.chat_terminals.json` (`read_chat_terminals` seeds from `.electron_terminals.json` for chats that predate the file; last 200 ids) and serves them at `GET /api/chat-terminals` (`{"ids": [...]}`). `12c-terminals.js` loads those ids and filters the daemon list (list, `onChanged` events, `+` creation, on show); until the ids load or on an older server without the endpoint, all terminals show. Stale ids never match live terminals, so daemon restarts are harmless. Tooltips now carry the hotkeys: record/stop (`Control+R`), pause/resume (`Control+P`), cancel recording (`Esc`) — built dynamically from saved Settings hotkeys; Type cycle (`Cmd/Ctrl+Shift+>`/`<`, already present); To recipient cycle kept in the dynamic `renderToPopover` title (`Cmd/Ctrl+Shift+←/→`); Send tooltip adds Enter/Shift+Enter; transcript edit Save/Cancel and editor mention `Cmd/Ctrl+Enter`/`Esc`; drawer close mentions `Esc`; reply cancel (existing), find buttons (existing).
+
 ## 2027-01-02 — Resizable sidebar bottom accordions; Cmd/Ctrl+Shift+←/→ recipient cycling
 
 - **Date:** 2027-01-02
