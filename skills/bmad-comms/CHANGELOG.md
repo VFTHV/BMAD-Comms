@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Markdown in chat cards
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #272)
+- **Files:** `scripts/comms/js/02b-markdown.js` (new), `js/06-messages.js`, `css/messages.css`, `index.html`, `SKILL.md`, `CHANGELOG.md`
+- **Title:** Message cards render Markdown; agents are told to use it
+- **Body:** Message text in the chat card is rendered as Markdown instead of plain pre-wrapped text, so long agent reports are readable. Supported: `#`..`######` headings (shown as small headings h3..h6), `**bold**` / `__bold__`, `*italic*` / `_italic_`, `~~strikethrough~~`, inline `` `code` ``, ``` fenced code blocks ```, `-`/`*`/`+` and `1.` lists, `>` quotes, `---` rules, pipe tables, `[text](url)` and bare links. All text is escaped first, so raw HTML never runs; `{{secret:name}}` still shows as stars, and Copy / Read aloud use the rendered text (Markdown syntax gone). Long messages still collapse at 500 characters (the preview uses the same renderer over the cut text). SKILL.md now tells agents to write `--message` with Markdown (short paragraphs, bullets, bold key point, code) so messages are easy to scan.
+
 ## 2026-12-31 — #133
 
 - **Date:** 2026-12-31
