@@ -24,16 +24,29 @@
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
 }
+/* Each tab and its pane share one identity color (like the participant cards:
+   a colored dot/outline on the chip, a matching colored top edge and a faint
+   tint on the pane). */
+.panel-tab,
+.panel-view { --panel-color: var(--panel-chat); }
+.panel-tab[data-panel="chat"],
+.panel-view[data-view="chat"] { --panel-color: var(--panel-chat); }
+.panel-tab[data-panel="terminal"],
+.panel-view[data-view="terminal"] { --panel-color: var(--panel-terminal); }
+.panel-tab[data-panel="settings"],
+.panel-view[data-view="settings"] { --panel-color: var(--panel-settings); }
+.panel-tab[data-panel="transcripts"],
+.panel-view[data-view="transcripts"] { --panel-color: var(--panel-transcripts); }
 .panel-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: none;
   padding: 4px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--panel-color) 45%, var(--border));
   border-radius: 999px;
   background: transparent;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--panel-color) 70%, var(--text));
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -41,29 +54,44 @@
   user-select: none;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
-.panel-tab:hover { color: var(--text); border-color: var(--accent); }
-.panel-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.panel-tab::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--panel-color);
+  transition: background-color 120ms ease;
+}
+.panel-tab:hover {
+  color: var(--panel-color);
+  border-color: var(--panel-color);
+  background: color-mix(in srgb, var(--panel-color) 9%, transparent);
+}
+.panel-tab:focus-visible { outline: 2px solid var(--panel-color); outline-offset: 1px; }
 .panel-tab.active {
   color: var(--accent-ink);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--panel-color);
+  border-color: var(--panel-color);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
+.panel-tab.active:hover { color: var(--accent-ink); background: var(--panel-color); }
+.panel-tab.active::before { background: var(--accent-ink); }
 .panel-tab.dragging { opacity: 0.45; }
-.panel-tab.drag-over { box-shadow: -3px 0 0 0 var(--accent); }
+.panel-tab.drag-over { box-shadow: -3px 0 0 0 var(--panel-color); }
 .panel-tab-count {
   min-width: 17px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--accent);
+  background: var(--panel-color);
   color: var(--accent-ink);
   font-size: 10px;
   font-weight: 700;
   line-height: 17px;
   text-align: center;
 }
-.panel-tab.active .panel-tab-count { background: var(--accent-ink); color: var(--accent); }
+.panel-tab.active .panel-tab-count { background: var(--accent-ink); color: var(--panel-color); }
 .panel-tab-count[hidden] { display: none !important; }
 .panel-body {
   flex: 1;
@@ -79,6 +107,8 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+  border-top: 3px solid var(--panel-color);
+  background: color-mix(in srgb, var(--panel-color) 5%, var(--panel));
 }
 /* Divider between two visible panes; drag to change their sizes. */
 .panel-split-handle {
@@ -113,6 +143,7 @@
   height: auto;
   max-height: none;
   border-top: 0;
+  background: transparent;
   overflow: auto;
 }
 .panel-chat { overflow: hidden; }

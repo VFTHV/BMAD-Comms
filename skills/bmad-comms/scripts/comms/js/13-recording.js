@@ -332,11 +332,6 @@ pauseRecordBtn.addEventListener("click", () => {
 });
 stopRecordBtn.addEventListener("click", () => finishRecording());
 cancelRecordBtn.addEventListener("click", () => cancelRecording());
-settingsButton.addEventListener("click", () => {
-  if (!panelState.active.includes("settings")) setPanelActive("settings", true);
-  else if (panelActiveList().length <= 1) showOnlyPanel("chat");
-  else setPanelActive("settings", false);
-});
 // BC-052: the paste/copy checkboxes apply and save the moment they change.
 // Before, they only took effect after "Save settings", so unticking
 // "Copy transcript to the clipboard" and closing the panel still copied.
