@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Cmd/Ctrl+Shift+↑/↓ switches chats; modifier guards on arrow keys
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat messages #451, #453; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/js/19-chat-switch.js`, `scripts/comms/js/15-to-dropdown.js`, `scripts/comms/js/12b-bottom-panel.js`, `scripts/comms/js/03b-find.js`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Cycle chats with Cmd/Ctrl+Shift+ArrowDown/ArrowUp; only bare arrows do dropdown/tab/find navigation
+- **Body:** Under the hub, `19-chat-switch.js` keeps the `/api/chats` list and handles `Cmd/Ctrl+Shift+ArrowDown` (next chat) / `ArrowUp` (previous chat), wrapping, navigating to `/c/<folder>/` with `location.assign`; the chat chip tooltip now says "Switch chat (Cmd/Ctrl+Shift+↑/↓ cycles chats)". Same focus guard as the other hotkeys (works from the message box, ignored in inputs/selects/contenteditable and the terminal); it is a no-op when no hub chat list exists. Latent overlaps fixed: the To trigger only opens the dropdown on a bare ArrowDown, bottom-panel tabs only move focus on bare ArrowLeft/Right (so `Cmd/Ctrl+Shift+←/→` no longer also moves tab focus), and the find box ignores modified arrow keys (plain arrows and Shift+Enter keep stepping matches).
+
 ## 2027-01-02 — Header toggles and hotkeys for the sidebar and bottom panel
 
 - **Date:** 2027-01-02
