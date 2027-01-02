@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Header toggles and hotkeys for the sidebar and bottom panel
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #448; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/partials/header.html`, `scripts/comms/css/base.css`, `scripts/comms/css/responsive.css`, `scripts/comms/js/20-header-toggles.js` (new), `scripts/comms/index.html`, `references/maintaining.md`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Toggle the participants sidebar (Cmd/Ctrl+B) and bottom panel (Cmd/Ctrl+I) from top-right header icons or hotkeys, with VS Code-like active/inactive icons and saved state
+- **Body:** The header gets a right-aligned `.header-panel-toggles` group with two `panel-toggle` buttons: `#toggleSidebarBtn` (rounded rectangle with a filled left band) and `#toggleBottomBtn` (filled bottom band, like VS Code's panel toggle). `20-header-toggles.js` wires clicks and `Cmd/Ctrl+B` / `Cmd/Ctrl+I` (both Meta and Control work; ignored inside inputs/selects/contenteditables and `.panel-terminal`, allowed from the message box), toggles `body.sidebar-collapsed` (desktop media query collapses the grid to one column and hides `#sidebar` + `#sidebarHandle`) or sets `bottomPanel.hidden`, and saves state per host under `bmad-comms-layout-sidebar-open` / `bmad-comms-layout-bottom-panel-open`. `aria-pressed` drives the icon style: open = accent outline + solid band + tinted button, closed = muted with the band at 50% opacity; `title`/`aria-label` switch between Hide/Show and always name the hotkey. Phones hide the toggle icons and force the bottom panel (composer) visible via `.bottom-panel[hidden] { display: flex !important; }`; the collapsed-sidebar rules only apply at `min-width: 761px` so the drawer keeps working. Re-opening the bottom panel calls `terminalsOnShow()` when Terminal is active.
+
 ## 2027-01-02 — Participants hint moved into a "?" help tooltip
 
 - **Date:** 2027-01-02
