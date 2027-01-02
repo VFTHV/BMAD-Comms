@@ -59,3 +59,42 @@ main {
   display: grid;
   grid-template-columns: var(--sidebar-width, 230px) 6px minmax(0, 1fr);
 }
+
+/* Header panel toggles: participants sidebar (left side icon) and bottom
+   panel (bottom band icon), like VS Code's layout buttons. Active = accent,
+   closed = muted with the filled band faded. */
+.header-panel-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.panel-toggle svg { width: 18px; height: 18px; display: block; }
+.panel-toggle .icon-fill { fill-opacity: 0.5; transition: fill-opacity 120ms ease; }
+.panel-toggle:hover { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+.panel-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.panel-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.panel-toggle[aria-pressed="true"] .icon-fill { fill-opacity: 1; }
+@media (min-width: 761px) {
+  body.sidebar-collapsed main { grid-template-columns: minmax(0, 1fr); }
+  body.sidebar-collapsed #sidebar,
+  body.sidebar-collapsed #sidebarHandle { display: none; }
+}
