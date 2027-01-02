@@ -1,8 +1,12 @@
 <aside id="sidebar">
   <div class="sidebar-head">
-    <h2>Participants</h2>
+    <div class="sidebar-title">
+      <h2>Participants</h2>
+      <button type="button" class="sidebar-help" id="sidebarHelp" aria-label="How participants work" aria-expanded="false" aria-controls="sidebarHelpTip">?</button>
+    </div>
     <button type="button" class="clear-filter" id="clearFilterButton" title="Clear participant filter" hidden>Show all</button>
     <button type="button" class="drawer-close" id="drawerClose" aria-label="Close participants" title="Close participants (Esc)">Done</button>
+    <div class="sidebar-help-tip" id="sidebarHelpTip" role="tooltip" hidden>Click a participant to filter chat; click empty space to clear. Turn on Messages to me to see only what is sent to you. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working (with what it's doing, if the agent said), grey = offline.</div>
   </div>
   <button type="button" class="to-me-toggle" id="toMeToggle" role="switch" aria-checked="false" title="Show only messages that name you as a recipient">
     <span class="to-me-text">
@@ -13,7 +17,6 @@
     <span class="to-me-switch" aria-hidden="true"></span>
   </button>
   <div id="agents"></div>
-  <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Turn on Messages to me to see only what is sent to you. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working (with what it's doing, if the agent said), grey = offline.</div>
   <div class="sidebar-bottom" id="sidebarBottom">
   <div class="sidebar-bottom-handle" id="sidebarBottomHandle" role="separator" aria-orientation="horizontal" aria-label="Resize sidebar panels" title="Drag to resize" hidden></div>
   <section class="machine" id="machine" aria-label="This computer" hidden>
