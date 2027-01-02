@@ -144,7 +144,7 @@ A small Electron shell in `desktop/` opens the same hub (`http://127.0.0.1:8764/
 in its own window, so you can close the browser tab; the hub and chat servers
 are still the Python ones and the browser keeps working too. It also hosts
 agent terminals inside the app (a **Terminal** tab in the chat's bottom panel
-next to **Chat**, **Settings** and **Transcriptions**); a **Settings** choice
+next to **Chat**, **Settings** and **Transcriptions** — the tabs are multi-select, can be dragged to reorder, and their panes resize by dragging the divider); a **Settings** choice
 says whether `spawn` opens agents in the desktop app (Auto / Desktop app) or
 iTerm, and closing the app closes its terminals. See `desktop/README.md` for
 details and build steps.

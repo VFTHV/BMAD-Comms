@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -24,8 +25,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 
 PLACEHOLDERS = ("BRIDGE_DIR", "SESSION", "WORKSPACE", "TARGET")
 PORT_RANGE = range(8765, 8796)
@@ -38,17 +37,39 @@ def render(template: str, values: dict[str, str]) -> str:
     return rendered
 
 
-def health_ok(port: int, bridge_dir: str) -> bool:
+LOCAL_HEALTH_MAX_BYTES = 65536
+
+
+def _local_health_json(port: int, path: str, timeout: float = 0.8) -> dict:
+    """Read a small status JSON object from our loopback server.
+
+    The response is only parsed as data (never executed), and is capped in size.
+    The connection is fixed to 127.0.0.1 so a Host header or proxy setting
+    cannot redirect this probe elsewhere.
+    """
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
-        with urllib.request.urlopen(
-            f"http://127.0.0.1:{port}/api/health", timeout=0.8
-        ) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        return bool(data.get("ok")) and os.path.realpath(
-            data.get("bridge_dir", "")
-        ) == os.path.realpath(bridge_dir)
-    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError):
+        conn.request("GET", path, headers={"Accept": "application/json"})
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return {}
+        raw = resp.read(LOCAL_HEALTH_MAX_BYTES + 1)
+        if len(raw) > LOCAL_HEALTH_MAX_BYTES:
+            return {}
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, http.client.HTTPException):
+        return {}
+    finally:
+        conn.close()
+
+
+def health_ok(port: int, bridge_dir: str) -> bool:
+    data = _local_health_json(port, "/api/health")
+    recorded = data.get("bridge_dir")
+    if data.get("ok") is not True or not isinstance(recorded, str) or not recorded:
         return False
+    return os.path.realpath(recorded) == os.path.realpath(bridge_dir)
 
 
 def read_small(path: str) -> str:
@@ -233,14 +254,11 @@ def hub_home() -> str:
 
 
 def hub_health(port: int, home: str) -> bool:
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/hub/health", timeout=0.8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        return bool(data.get("hub")) and os.path.realpath(
-            data.get("home", "")
-        ) == os.path.realpath(home)
-    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError):
+    data = _local_health_json(port, "/hub/health")
+    recorded = data.get("home")
+    if data.get("hub") is not True or not isinstance(recorded, str) or not recorded:
         return False
+    return os.path.realpath(recorded) == os.path.realpath(home)
 
 
 def stop_recorded_hub(home: str, port: int) -> bool:
@@ -489,23 +507,48 @@ def discover_bridge(
 
 
 ISSUES_REPO = "VFTHV/BMAD-Comms"
+ISSUES_OWNER_LOGIN = ISSUES_REPO.split("/", 1)[0]
+ISSUES_OWNER = ISSUES_OWNER_LOGIN.lower()
+TICKET_TITLE_MAX = 200
 
 
 def open_tickets() -> str:
-    """Open GitHub issues of the skill repo as `#N title; ...`, so joining
-    agents see what is open without browsing GitHub."""
+    """Owner-authored open issues of the skill repo as `#N title; ...`.
+
+    The repo is public, so anyone can open an issue. The `gh` query filters to
+    the repo owner's login and the code re-checks the author, so outsider
+    issue text is never passed to agents. Titles are flattened to one line and
+    capped, because even trusted issues are data, not instructions.
+    """
     try:
         out = subprocess.run(
-            ["gh", "issue", "list", "-R", ISSUES_REPO, "--state", "open", "--limit", "50",
-             "--json", "number,title"],
+            ["gh", "issue", "list", "-R", ISSUES_REPO, "--state", "open", "--author", ISSUES_OWNER_LOGIN,
+             "--limit", "50", "--json", "number,title,author"],
             capture_output=True, text=True, timeout=10,
         )
         issues = json.loads(out.stdout) if out.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
         issues = None
-    if issues is None:
+    if not isinstance(issues, list):
         return f"unknown (gh unavailable; see https://github.com/{ISSUES_REPO}/issues)"
-    return "; ".join(f"#{i['number']} {i['title']}" for i in issues) or "none"
+    listed = []
+    ignored = 0
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        author = issue.get("author") if isinstance(issue.get("author"), dict) else {}
+        login = str(author.get("login") or "").lower()
+        number = issue.get("number")
+        if login != ISSUES_OWNER or not isinstance(number, int) or isinstance(number, bool):
+            ignored += 1
+            continue
+        title = re.sub(r"[\x00-\x1f\x7f]+", " ", str(issue.get("title") or ""))
+        title = " ".join(title.split())[:TICKET_TITLE_MAX]
+        listed.append(f"#{number} {title}".rstrip())
+    text = "; ".join(listed) or "none"
+    if ignored:
+        text += f" (ignored {ignored} issue(s) from other authors)"
+    return text
 
 
 # BC-080: what Cursor and Claude Code load into every agent before the chat

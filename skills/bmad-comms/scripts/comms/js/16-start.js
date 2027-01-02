@@ -7,8 +7,4 @@ document.addEventListener("visibilitychange", () => {
 });
 initTerminals();
 loadTranscripts();
-let savedPanel = "chat";
-try {
-  savedPanel = localStorage.getItem("bmad-comms-panel") || "chat";
-} catch {}
-setBottomPanel(savedPanel);
+restorePanelLayout();

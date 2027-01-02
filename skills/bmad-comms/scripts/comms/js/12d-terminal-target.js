@@ -10,12 +10,15 @@ const renderTerminalTarget = () => {
   });
   const hint = $("terminalTargetHint");
   if (!hint) return;
-  if (window.bmadDesktop || terminalTargetState.electron) {
+  if (window.bmadDesktop) {
     hint.textContent =
       "Desktop app is connected: Auto and Desktop app open agent terminals in the Terminal tab. iTerm opens them in iTerm.";
+  } else if (terminalTargetState.electron) {
+    hint.textContent =
+      "Desktop terminal host is running in the background: Auto and Desktop app open agent terminals there; reopen BMAD Comms to see them. iTerm opens them in iTerm.";
   } else {
     hint.textContent =
-      "Desktop app is not open: Auto and Desktop app open agent terminals in iTerm (or Terminal.app). Open the desktop app to use the Terminal tab.";
+      "Desktop terminal host is not running: Auto and Desktop app open agent terminals in iTerm (or Terminal.app). Open the desktop app to use the Terminal tab.";
   }
 };
 
