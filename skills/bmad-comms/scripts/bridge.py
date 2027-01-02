@@ -1564,6 +1564,33 @@ def claude_spawn_settings(workspace: str) -> str:
     return json.dumps(data)
 
 
+def claude_spawn_command() -> list[str]:
+    """Return the command prefix used to start a Claude agent.
+
+    An optional `.claude-bin` file in the bridge directory overrides PATH, so a
+    workspace can point spawns at a wrapper (for example `claude-eog --onprem`).
+    """
+    override = os.path.join(BASE_DIR, ".claude-bin")
+    raw = ""
+    try:
+        with open(override, encoding="utf-8") as f:
+            raw = f.read().strip()
+    except OSError:
+        pass
+    if raw:
+        parts = shlex.split(raw)
+        if parts:
+            exe = parts[0]
+            resolved = exe if os.path.isabs(exe) else shutil.which(exe)
+            if resolved and os.access(resolved, os.X_OK):
+                return [resolved] + parts[1:]
+            raise ValueError(f"{override} points to a missing or non-executable binary: {exe}")
+    binary = shutil.which("claude")
+    if not binary:
+        raise ValueError("the claude CLI is not on PATH")
+    return [binary]
+
+
 def build_spawn(
     kind: str,
     participant: str,
@@ -1592,9 +1619,7 @@ def build_spawn(
     if cli not in AGENT_CLIS:
         raise ValueError(f"--cli must be one of {', '.join(AGENT_CLIS)}")
     if cli == "claude":
-        binary = shutil.which("claude")
-        if not binary:
-            raise ValueError("the claude CLI is not on PATH")
+        claude_cmd = claude_spawn_command()
     else:
         binary = cursor_agent_binary()
         if not binary:
@@ -1630,7 +1655,7 @@ def build_spawn(
         )
     mcp_servers = slim_claude_mcp_servers(kind, workspace) if cli == "claude" else None
     if cli == "claude":
-        parts = [binary, "-n", name, "--settings", claude_spawn_settings(workspace)]
+        parts = claude_cmd + ["-n", name, "--settings", claude_spawn_settings(workspace)]
         if mcp_servers is not None:
             parts += ["--strict-mcp-config", "--mcp-config", MCP_SUBST]
         if permission_mode:
@@ -1647,15 +1672,28 @@ def build_spawn(
     # agent fails to start, keep the tab open with its error instead of
     # closing at once, which also made iTerm's `write text` time out (#96).
     command = " ".join(shlex.quote(p) for p in parts)
+    mcp_setup = ""
+    mcp_cleanup = ""
     if mcp_servers is not None:
-        # The config is built when the tab starts and read through a process
-        # substitution: no file, and no secret in the command text (#98).
-        subst = (
-            f"<({shlex.quote(sys.executable or 'python3')} "
+        # Build the slim config at tab start in a private temp file. A process
+        # substitution is not usable here: wrapper commands such as
+        # `claude-eog --onprem` are Node launchers that spawn claude with only
+        # stdin/stdout/stderr, dropping the /dev/fd/N descriptor. The file is
+        # mode 0600 and removed when the command exits, so no secret is kept
+        # in the bridge folder or in the command text (#98).
+        config_cmd = (
+            f"{shlex.quote(sys.executable or 'python3')} "
             f"{shlex.quote(os.path.join(BASE_DIR, 'bridge.py'))} mcp-config "
-            f"--kind {shlex.quote(kind)} --workspace {shlex.quote(workspace)})"
+            f"--kind {shlex.quote(kind)} --workspace {shlex.quote(workspace)}"
         )
-        command = command.replace(shlex.quote(MCP_SUBST), subst)
+        mcp_setup = (
+            'BMAD_MCP_CONFIG="$(mktemp "${TMPDIR:-/tmp}/bmad-mcp.XXXXXX")" || exit 1\n'
+            'chmod 600 "$BMAD_MCP_CONFIG"\n'
+            "trap 'rm -f \"$BMAD_MCP_CONFIG\"' EXIT\n"
+            f"{config_cmd} > \"$BMAD_MCP_CONFIG\" || exit 1\n"
+        )
+        mcp_cleanup = 'rm -f "$BMAD_MCP_CONFIG"; '
+        command = command.replace(shlex.quote(MCP_SUBST), '"$BMAD_MCP_CONFIG"')
     # The tab types only a short line that runs a script file. A long line
     # typed into a fresh login shell was sometimes never run (#99). The script
     # touches a marker first, so spawn can tell that the shell ran it.
@@ -1665,8 +1703,9 @@ def build_spawn(
         "#!/bin/bash\n"
         f": > {shlex.quote(marker_path)}\n"
         f"cd {shlex.quote(workspace)} || exit 1\n"
+        f"{mcp_setup}"
         f"{command} || "
-        "{ s=$?; echo; echo \"Agent exited with status $s. Press Enter to close.\"; read -r _; }\n"
+        f"{{ s=$?; {mcp_cleanup}echo; echo \"Agent exited with status $s. Press Enter to close.\"; read -r _; }}\n"
     )
     line = f"bash {shlex.quote(script_path)}; exit"
     window_id = 0

@@ -63,6 +63,20 @@ function ptyEnv() {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ITERM_SESSION_ID;
   delete env.TERM_SESSION_ID;
+  // When the desktop app was launched from another Claude Code session, its
+  // env carries that session's markers. Strip them so terminals started here
+  // are fresh, independent sessions (nested markers make Claude exit at once).
+  for (const key of Object.keys(env)) {
+    if (
+      key === "CLAUDECODE" ||
+      key === "CLAUDE_PID" ||
+      key === "CLAUDE_EFFORT" ||
+      key.startsWith("CLAUDE_CODE_") ||
+      key.startsWith("ANTHROPIC_")
+    ) {
+      delete env[key];
+    }
+  }
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
   env.LANG = env.LANG || "en_US.UTF-8";
