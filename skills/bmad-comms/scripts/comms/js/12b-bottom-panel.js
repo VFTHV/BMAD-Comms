@@ -127,11 +127,6 @@ const renderPanelLayout = () => {
     handle.style.order = String(Math.min(panelState.order.indexOf(left), panelState.order.indexOf(right)) * 2 + 1);
     handle.setAttribute("aria-label", `Resize ${left} and ${right}`);
   });
-  if (settingsButton) {
-    const settingsOpen = active.includes("settings");
-    settingsButton.classList.toggle("filled", settingsOpen);
-    settingsButton.setAttribute("aria-expanded", settingsOpen ? "true" : "false");
-  }
 };
 
 const syncPanelSideEffects = (names) => {

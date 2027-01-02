@@ -16,6 +16,12 @@
   --off: #98a2b3;
   --danger: #dc2626;
   --danger-ink: #ffffff;
+  /* Bottom panel identity colors (chip + pane accent for Chat, Terminal,
+     Settings, Transcriptions); text on a filled chip uses --accent-ink. */
+  --panel-chat: #2563eb;
+  --panel-terminal: #15803d;
+  --panel-settings: #7e22ce;
+  --panel-transcripts: #b45309;
   /* Per-participant palette (assigned on join; index matches bridge.py AGENT_PALETTE). */
   --agent-c0: #1d4ed8;
   --agent-c1: #15803d;
@@ -51,6 +57,10 @@
     --off: #64748b;
     --danger: #f87171;
     --danger-ink: #0f1216;
+    --panel-chat: #60a5fa;
+    --panel-terminal: #4ade80;
+    --panel-settings: #c084fc;
+    --panel-transcripts: #fb923c;
     --agent-c0: #60a5fa;
     --agent-c1: #4ade80;
     --agent-c2: #c084fc;

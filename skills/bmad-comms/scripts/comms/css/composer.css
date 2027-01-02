@@ -26,6 +26,14 @@ select, textarea, button {
   padding: 6px 9px;
 }
 select { min-width: 110px; }
+/* The Type dropdown stays compact: the widest option ("kick (urgent, …)")
+   used to set its width (~200 px); long status names ellipsize instead. */
+#statusSelect {
+  width: 110px;
+  min-width: 0;
+  max-width: 110px;
+  text-overflow: ellipsis;
+}
 select[multiple] { min-width: 150px; min-height: 48px; padding: 3px 6px; }
 .to-multiselect { position: relative; display: inline-block; }
 .to-trigger {

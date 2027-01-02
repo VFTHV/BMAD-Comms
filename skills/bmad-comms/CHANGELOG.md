@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Colored bottom-panel chips and panes, compact Type dropdown, gear removed
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #424; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/css/palette.css`, `scripts/comms/css/bottom-panel.css`, `scripts/comms/css/composer.css`, `scripts/comms/css/recording.css`, `scripts/comms/partials/composer.html`, `scripts/comms/js/00-dom.js`, `scripts/comms/js/12b-bottom-panel.js`, `scripts/comms/js/13-recording.js`, `references/maintaining.md`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Per-panel identity colors, narrower Type select, and no Settings gear in the composer
+- **Body:** Each bottom-panel tab and its pane now share an identity color from `palette.css` (`--panel-chat` blue, `--panel-terminal` green, `--panel-settings` purple, `--panel-transcripts` amber; dark-mode variants too). The chip is a pill with a colored dot and tinted outline, filled with its color when active; the pane gets a 3 px top edge in the same color and a faint tint (the terminal keeps its dark background), so it is clear which pane belongs to which tab. The composer's `#statusSelect` (Type) had its width set by its longest option (~200 px); it is now a fixed 110 px with ellipsis for long statuses, so the recording card no longer wraps the row on narrow panels. The Settings gear button was removed from the composer (`settingsButton`/`settingsPanel` DOM refs, the `filled` state and CSS gone); Settings is opened only from the bottom-panel Settings tab, which works the same in the browser and the desktop app (only Terminal is desktop-only). The recording flow still opens the Settings pane via `setSettingsOpen`, now additive like any toggle.
+
 ## 2027-01-02 — Multi-select bottom panel tabs, drag to reorder, resizable splits
 
 - **Date:** 2027-01-02
