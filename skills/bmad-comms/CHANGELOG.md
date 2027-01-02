@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Transcription sends MP3, not WEBM
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #301)
+- **Files:** `scripts/bridge.py`, `CHANGELOG.md`
+- **Title:** `/api/transcribe` converts the recording to MP3 before sending it to Whisper
+- **Body:** Browsers record WEBM, and the transcription endpoint had trouble with it. `transcribe_audio` now converts the uploaded audio to MP3 with `ffmpeg` (`-f mp3 -b:a 64k`, stdin/stdout, 90 s timeout) and sends `speech.mp3` (`audio/mpeg`) to the Whisper endpoint. `find_ffmpeg()` looks on `PATH` and in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`. If `ffmpeg` is missing or fails, it falls back to the original bytes and extension as before.
+
 ## 2027-01-02 — Markdown in chat cards
 
 - **Date:** 2027-01-02

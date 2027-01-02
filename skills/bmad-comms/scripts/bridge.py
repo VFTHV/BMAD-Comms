@@ -4115,6 +4115,39 @@ def whisper_ssl_context() -> ssl.SSLContext:
         return context
 
 
+def find_ffmpeg() -> str | None:
+    path = shutil.which("ffmpeg")
+    if path:
+        return path
+    for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def audio_to_mp3(raw: bytes) -> bytes | None:
+    """#135: transcription takes MP3, not WEBM. Convert with ffmpeg when present."""
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                "-i", "pipe:0", "-vn", "-f", "mp3", "-b:a", "64k", "pipe:1",
+            ],
+            input=raw,
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+    except Exception:
+        return None
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    return proc.stdout
+
+
 def transcribe_audio(mime: str, raw: bytes) -> str:
     settings = read_whisper_settings()
     api_key = settings.get("apiKey") or ""
@@ -4124,6 +4157,11 @@ def transcribe_audio(mime: str, raw: bytes) -> str:
         raise ValueError("empty audio")
     if len(raw) > MAX_AUDIO_BYTES:
         raise ValueError("audio too large")
+    # #135: always send MP3 to the transcription endpoint (browsers record WEBM).
+    converted = audio_to_mp3(raw)
+    if converted:
+        raw = converted
+        mime = "audio/mpeg"
     ext = "webm"
     lowered = (mime or "").lower()
     if "wav" in lowered:
