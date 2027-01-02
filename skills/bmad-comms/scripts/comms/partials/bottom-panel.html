@@ -1,16 +1,16 @@
 <div class="bottom-panel" id="bottomPanel">
   <div class="composer-handle" id="composerHandle" title="Drag to resize panel"></div>
-  <div class="panel-tabs" role="tablist" aria-label="Chat, terminal, settings and transcriptions">
-    <button type="button" class="panel-tab active" role="tab" id="panelTabChat" data-panel="chat" aria-controls="panelViewChat" aria-selected="true">Chat</button>
-    <button type="button" class="panel-tab" role="tab" id="panelTabTerminal" data-panel="terminal" aria-controls="panelViewTerminal" aria-selected="false" hidden>Terminal <span class="panel-tab-count" id="terminalTabCount" hidden></span></button>
-    <button type="button" class="panel-tab" role="tab" id="panelTabSettings" data-panel="settings" aria-controls="panelViewSettings" aria-selected="false">Settings</button>
-    <button type="button" class="panel-tab" role="tab" id="panelTabTranscripts" data-panel="transcripts" aria-controls="panelViewTranscripts" aria-selected="false">Transcriptions <span class="panel-tab-count" id="transcriptTabCount" hidden></span></button>
+  <div class="panel-tabs" id="panelTabs" role="group" aria-label="Chat, terminal, settings and transcriptions">
+    <button type="button" class="panel-tab active" id="panelTabChat" data-panel="chat" aria-controls="panelViewChat" aria-pressed="true" draggable="true" title="Click to show or hide, drag to reorder">Chat</button>
+    <button type="button" class="panel-tab" id="panelTabTerminal" data-panel="terminal" aria-controls="panelViewTerminal" aria-pressed="false" draggable="true" title="Click to show or hide, drag to reorder" hidden>Terminal <span class="panel-tab-count" id="terminalTabCount" hidden></span></button>
+    <button type="button" class="panel-tab" id="panelTabSettings" data-panel="settings" aria-controls="panelViewSettings" aria-pressed="false" draggable="true" title="Click to show or hide, drag to reorder">Settings</button>
+    <button type="button" class="panel-tab" id="panelTabTranscripts" data-panel="transcripts" aria-controls="panelViewTranscripts" aria-pressed="false" draggable="true" title="Click to show or hide, drag to reorder">Transcriptions <span class="panel-tab-count" id="transcriptTabCount" hidden></span></button>
   </div>
-  <div class="panel-body">
-    <div class="panel-view panel-chat" id="panelViewChat" role="tabpanel" aria-labelledby="panelTabChat" data-view="chat">
+  <div class="panel-body" id="panelBody">
+    <div class="panel-view panel-chat" id="panelViewChat" role="region" aria-labelledby="panelTabChat" data-view="chat">
 <!-- @include composer.html indent=6 -->
     </div>
-    <div class="panel-view panel-terminal" id="panelViewTerminal" role="tabpanel" aria-labelledby="panelTabTerminal" data-view="terminal" hidden>
+    <div class="panel-view panel-terminal" id="panelViewTerminal" role="region" aria-labelledby="panelTabTerminal" data-view="terminal" hidden>
       <div class="terminal-layout">
         <div class="terminal-main">
           <div class="terminal-stage" id="terminalStage">
@@ -27,7 +27,7 @@
         </aside>
       </div>
     </div>
-    <div class="panel-view panel-settings" id="panelViewSettings" role="tabpanel" aria-labelledby="panelTabSettings" data-view="settings" hidden>
+    <div class="panel-view panel-settings" id="panelViewSettings" role="region" aria-labelledby="panelTabSettings" data-view="settings" hidden>
       <div class="settings-panel" id="settingsPanel">
         <div class="settings-form">
           <div class="terminal-setting">
@@ -63,7 +63,7 @@
         </div>
       </div>
     </div>
-    <div class="panel-view panel-transcripts" id="panelViewTranscripts" role="tabpanel" aria-labelledby="panelTabTranscripts" data-view="transcripts" hidden>
+    <div class="panel-view panel-transcripts" id="panelViewTranscripts" role="region" aria-labelledby="panelTabTranscripts" data-view="transcripts" hidden>
       <section class="transcript-history" aria-labelledby="transcriptHistoryTitle">
         <div class="history-head">
           <h3 id="transcriptHistoryTitle">Last 100 transcriptions <span class="history-count" id="transcriptHistoryCount"></span></h3>

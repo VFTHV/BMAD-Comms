@@ -1,6 +1,8 @@
-/* Bottom panel: Chat (composer) | Terminal | Settings | Transcriptions.
+/* Bottom panel: Chat (composer), Terminal, Settings, Transcriptions.
    The panel's height is --composer-height (drag the top handle); the old
-   composer variable name is kept so saved layouts keep working. */
+   composer variable name is kept so saved layouts keep working. Tabs are
+   multi-select pills: each active tab shows a pane side by side in tab order,
+   with a draggable split handle between neighbouring panes. */
 .bottom-panel {
   display: flex;
   flex-direction: column;
@@ -14,10 +16,10 @@
 }
 .panel-tabs {
   display: flex;
-  align-items: stretch;
+  align-items: center;
   flex: none;
-  gap: 2px;
-  padding: 0 8px;
+  gap: 6px;
+  padding: 5px 10px;
   background: var(--panel-2);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
@@ -26,21 +28,30 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
-.panel-tab:hover { color: var(--text); }
+.panel-tab:hover { color: var(--text); border-color: var(--accent); }
+.panel-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .panel-tab.active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
   font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
+.panel-tab.dragging { opacity: 0.45; }
+.panel-tab.drag-over { box-shadow: -3px 0 0 0 var(--accent); }
 .panel-tab-count {
   min-width: 17px;
   padding: 0 5px;
@@ -52,21 +63,50 @@
   line-height: 17px;
   text-align: center;
 }
+.panel-tab.active .panel-tab-count { background: var(--accent-ink); color: var(--accent); }
 .panel-tab-count[hidden] { display: none !important; }
 .panel-body {
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   overflow: hidden;
 }
 .panel-view {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: auto;
 }
+/* Divider between two visible panes; drag to change their sizes. */
+.panel-split-handle {
+  position: relative;
+  flex: 0 0 9px;
+  min-width: 9px;
+  background: var(--panel);
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.panel-split-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--border);
+  transition: background-color 120ms ease, width 120ms ease, left 120ms ease;
+}
+.panel-split-handle:hover::before,
+.panel-split-handle.dragging::before {
+  left: 3px;
+  width: 3px;
+  background: var(--accent);
+}
+.panel-split-handle[hidden] { display: none !important; }
 .bottom-panel .composer {
   flex: 1;
   min-height: 0;

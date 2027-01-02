@@ -29,9 +29,11 @@ quits.
 ## Agent terminals
 
 The app can host agent terminals itself (xterm.js in the page, real PTYs via
-`node-pty`), like an IDE. The chat page gets a bottom panel with **Chat |
-Terminal | Settings | Transcriptions** tabs; the Terminal tab is shown only
-inside the desktop app.
+`node-pty`), like an IDE. The chat page gets a bottom panel with **Chat**,
+**Terminal**, **Settings** and **Transcriptions** pill tabs; the Terminal tab
+is shown only inside the desktop app. Tabs are multi-select: click several to
+show their panes side by side, drag a tab to reorder them, and drag the
+divider between panes to resize. The arrangement is saved per window.
 
 Terminals are owned by a **detached background daemon**, not by the window
 process, so they survive closing the app, quitting it or replacing the app

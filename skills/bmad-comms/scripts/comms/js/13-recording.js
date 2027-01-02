@@ -87,7 +87,8 @@ const playCue = (kind) => {
 };
 
 const setSettingsOpen = (open) => {
-  setBottomPanel(open ? "settings" : "chat");
+  if (open) setPanelActive("settings", true);
+  else if (panelState.active.includes("settings") && panelActiveList().length > 1) setPanelActive("settings", false);
 };
 
 const hotkeyMatches = (ev, spec) => {
@@ -332,7 +333,9 @@ pauseRecordBtn.addEventListener("click", () => {
 stopRecordBtn.addEventListener("click", () => finishRecording());
 cancelRecordBtn.addEventListener("click", () => cancelRecording());
 settingsButton.addEventListener("click", () => {
-  setBottomPanel(activePanel === "settings" ? "chat" : "settings");
+  if (!panelState.active.includes("settings")) setPanelActive("settings", true);
+  else if (panelActiveList().length <= 1) showOnlyPanel("chat");
+  else setPanelActive("settings", false);
 });
 // BC-052: the paste/copy checkboxes apply and save the moment they change.
 // Before, they only took effect after "Save settings", so unticking

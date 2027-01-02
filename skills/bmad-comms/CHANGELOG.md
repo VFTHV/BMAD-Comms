@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Multi-select bottom panel tabs, drag to reorder, resizable splits
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #421; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/partials/bottom-panel.html`, `scripts/comms/css/bottom-panel.css`, `scripts/comms/css/responsive.css`, `scripts/comms/js/12b-bottom-panel.js`, `scripts/comms/js/13-recording.js`, `scripts/comms/js/16-start.js`, `desktop/README.md`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Bottom panel tabs are multi-select toggle pills with drag reorder and draggable split dividers
+- **Body:** The bottom panel tabs (Chat, Terminal, Settings, Transcriptions) are no longer single-select tabs: each is a pill button (`aria-pressed`, `draggable`) that toggles its pane. Active panes show side by side in tab order inside `#panelBody`, sharing the width equally at first; turning a tab off closes that pane and the others expand, and the last active pane always stays. Dragging a tab onto another tab reorders the tabs (like the sidebar participant cards) and the visible panes follow the tab order; dragging does not toggle the tab. A split handle between neighbouring panes resizes them with a pointer drag (minimum 140 px / 25% per side) and is keyboard-focusable (`role=separator`); on phones the panes stack vertically and the handle is hidden. Order, active tabs and per-pane flex weights are saved in `localStorage` (`bmad-comms-panel-layout`, per host) and restored on reload; the older single-tab `bmad-comms-panel` value is migrated on first load and unavailable panes (Terminal outside the desktop app) fall back to Chat. The gear button and recording settings open/close Settings alongside the other panes instead of replacing them, and the gear stays filled while Settings is open.
+
 ## 2027-01-02 — Desktop terminal sessions survive closing, quitting and reinstalling
 
 - **Date:** 2027-01-02
