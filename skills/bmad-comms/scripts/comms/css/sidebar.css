@@ -168,18 +168,56 @@ aside h2 {
 #agents .agent .ctx-bar span { display: block; height: 100%; border-radius: 999px; background: var(--ctx); }
 #agents .agent .ctx-tokens { flex: none; font-family: var(--mono); font-size: 10px; }
 
-/* #118: machine load, pinned to the bottom of the participants list */
-#sidebar { display: flex; flex-direction: column; }
+/* #118: machine load, pinned to the bottom of the participants list. The
+   participants list scrolls on its own; the bottom block can be resized from
+   its top edge while an accordion is expanded (its height is saved). */
+#sidebar { display: flex; flex-direction: column; overflow: hidden; }
 #sidebar > * { flex: none; }
+#agents {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-right: -4px;
+}
 .sidebar-bottom {
-  margin-top: auto;
-  position: sticky;
-  bottom: -14px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
   margin-left: -12px;
   margin-right: -12px;
   margin-bottom: -14px;
   z-index: 2;
+  background: var(--panel);
 }
+.sidebar-bottom.has-open { overflow-y: auto; }
+.sidebar-bottom-handle {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+  z-index: 3;
+  background: transparent;
+}
+.sidebar-bottom-handle::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.sidebar-bottom.has-open .sidebar-bottom-handle { display: block; }
+.sidebar-bottom-handle:hover::before,
+.sidebar-bottom-handle.dragging::before { background: var(--accent); }
+.sidebar-bottom-handle[hidden] { display: none !important; }
 .machine {
   padding: 10px 12px 14px;
   background: var(--panel);

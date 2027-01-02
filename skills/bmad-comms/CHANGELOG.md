@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Resizable sidebar bottom accordions; Cmd/Ctrl+Shift+←/→ recipient cycling
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #433; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/partials/sidebar.html`, `scripts/comms/css/sidebar.css`, `scripts/comms/css/responsive.css`, `scripts/comms/js/15d-sidebar-bottom.js` (new), `scripts/comms/js/03-recipients.js`, `scripts/comms/partials/composer.html`, `scripts/comms/index.html`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Drag-resizable "This computer"/"Claude usage" block saved in localStorage; `Cmd/Ctrl+Shift+ArrowLeft/Right` cycles the recipient
+- **Body:** The sidebar's bottom block (`#sidebarBottom`, holding the This computer and Claude usage accordions) has a top-edge drag handle (`#sidebarBottomHandle`, `role=separator`, 64 px min / 80% of the sidebar max) shown while an accordion is expanded; dragging resizes it and the participants list (`#agents`, now its own scroll area) shrinks/grows to match. The height is saved per host in `localStorage` under `bmad-comms-layout-sidebar-bottom` (`layoutKey`), restored when an accordion opens (after reload too), and cleared to `auto` while both are collapsed. A `MutationObserver` in `15d-sidebar-bottom.js` repaints on accordion/section visibility changes and only writes `hidden` when it changes (same-value writes would re-trigger the observer). On phones the drawer scrolls as before and the handle is hidden. `03-recipients.js` adds `Cmd/Ctrl+Shift+ArrowRight/ArrowLeft` to cycle the **To** recipient one at a time as a single selection (all agents → each participant → wrap; from a multi-selection it continues after the last — or before the first — selected role), reusing `setToSelection` so the label, popover and composer memory update; the guard ignores focus in inputs/selects/terminal like the Type cycle hotkey. The To button tooltip mentions the shortcut.
+
 ## 2027-01-02 — Composer footer: Send hint as tooltip, Attach and recording tools on the right
 
 - **Date:** 2027-01-02

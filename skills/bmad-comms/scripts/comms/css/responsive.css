@@ -80,6 +80,11 @@
   .sidebar-head { margin: 0 0 10px 2px; }
   .sidebar-hint { display: none; }
   #agents .agent { margin-bottom: 8px; min-width: 0; }
+  /* The drawer scrolls as a whole; the sidebar-bottom resize is desktop only. */
+  #sidebar { overflow-y: auto; }
+  #agents { flex: none; overflow: visible; padding-right: 0; margin-right: 0; }
+  .sidebar-bottom { height: auto !important; max-height: none; overflow: visible; margin-top: auto; }
+  .sidebar-bottom-handle { display: none !important; }
   .to-me-toggle { min-height: 44px; }
   #agentMenu { z-index: 90; }
 
