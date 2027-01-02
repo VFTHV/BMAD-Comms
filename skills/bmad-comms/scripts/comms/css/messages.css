@@ -293,11 +293,44 @@ button.msg-more {
   background: var(--panel-2);
   cursor: zoom-in;
 }
-.attachment span {
+.attachment-img span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 110px;
+}
+.attachment-file {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.attachment-file:hover {
+  border-color: var(--accent);
+}
+.attachment-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
 }
 
 /* BC-066: Copy / Read aloud row under each message */

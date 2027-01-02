@@ -12,7 +12,7 @@
       </select>
     </div>
     <label for="statusSelect">Type</label>
-    <select id="statusSelect">
+    <select id="statusSelect" title="Type (Cmd/Ctrl+Shift+> cycles message, question, instruction; Cmd/Ctrl+Shift+< goes back)">
       <option value="message">message</option>
       <option value="question">question</option>
       <option value="instruction">instruction</option>
@@ -28,7 +28,7 @@
       <option value="redirect">redirect (urgent)</option>
       <option value="kick">kick (urgent, disconnects role)</option>
     </select>
-    <button type="button" class="icon-button attach-button" id="attachButton" title="Attach image" aria-label="Attach image">
+    <button type="button" class="icon-button attach-button" id="attachButton" title="Attach image, PDF, or text file" aria-label="Attach image, PDF, or text file">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.6 12 21a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9.2-9.2"/></svg>
     </button>
     <div class="record-card" id="recordCard">
@@ -53,7 +53,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
     </div>
-    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/tiff,image/heic,application/pdf,text/plain,text/markdown,text/csv,application/json,.pdf,.txt,.log,.md,.csv,.json" multiple hidden>
   </div>
   <div class="settings-panel" id="settingsPanel" hidden>
     <div class="settings-form">

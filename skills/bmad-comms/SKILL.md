@@ -73,7 +73,7 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
 
 ## Message loop
 
-`wait` returns one full message record (`seq`, `from`, `to`, `status`, `message`, `details`, maybe `attachments` with an absolute image `path`).
+`wait` returns one full message record (`seq`, `from`, `to`, `status`, `message`, `details`, maybe `attachments` — images, PDFs, or text files — each with an absolute `path` to open locally).
 
 1. `join`/`leave` notices and informational statuses (`update`, `passed`, `answer`, `note`): note them and re-arm.
 2. Act only on messages to your role, `all`/`both`, or a `to` list that contains your role:

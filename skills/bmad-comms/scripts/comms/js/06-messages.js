@@ -171,9 +171,18 @@ const attachmentsHtml = (entry) => {
     const url = raw.startsWith("/attachments/") ? API_BASE + raw : raw;
     if (!url) return "";
     const name = att.name || att.file || "attachment";
-    return `<a class="attachment att-open" href="${esc(url)}" data-full="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(name)}">
-      <img src="${esc(url)}" alt="${esc(name)}" loading="lazy">
-      <span>${esc(name)}</span>
+    const mime = normalizeAttachmentMime(att.mime, name);
+    if (isPreviewableImage(mime)) {
+      return `<a class="attachment att-open attachment-img" href="${esc(url)}" data-full="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(name)}">
+        <img src="${esc(url)}" alt="${esc(name)}" loading="lazy">
+        <span>${esc(name)}</span>
+      </a>`;
+    }
+    const kind = attachmentKind(mime);
+    const size = att.size ? ` · ${formatAttachmentSize(att.size)}` : "";
+    return `<a class="attachment attachment-file attachment-${esc(kind)}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(name)}">
+      <span class="attachment-badge">${esc(attachmentBadge(mime))}</span>
+      <span class="attachment-name">${esc(name)}${esc(size)}</span>
     </a>`;
   }).filter(Boolean);
   if (!items.length) return "";

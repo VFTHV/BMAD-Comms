@@ -7,7 +7,7 @@ composer.addEventListener("submit", async (ev) => {
   }
   if (!message) {
     const names = pendingAttachments.map((item) => item.name).join(", ");
-    message = `Attached ${pendingAttachments.length === 1 ? "image" : "images"}: ${names}`;
+    message = `Attached ${pendingAttachments.length === 1 ? "file" : "files"}: ${names}`;
   }
   sendButton.disabled = true;
   errorText.textContent = "";
@@ -29,7 +29,9 @@ composer.addEventListener("submit", async (ev) => {
     input.value = "";
     clearReply();
     if (window.saveComposerState) window.saveComposerState();
-    pendingAttachments.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    pendingAttachments.forEach((item) => {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    });
     pendingAttachments.length = 0;
     renderPendingAttachments();
     input.focus();
@@ -51,16 +53,25 @@ input.addEventListener("keydown", (ev) => {
 });
 
 const CYCLE_TYPES = ["message", "question", "instruction"];
-const isTypeCycleHotkey = (ev) => {
-  if (!(ev.metaKey || ev.ctrlKey) || ev.altKey) return false;
-  return ev.key === ">" || (ev.shiftKey && (ev.key === "." || ev.code === "Period"));
+const isTypeCycleStep = (ev) => {
+  if (!(ev.metaKey || ev.ctrlKey) || ev.altKey) return 0;
+  if (ev.key === ">" || (ev.shiftKey && ev.code === "Period")) return 1;
+  if (ev.key === "<" || (ev.shiftKey && ev.code === "Comma")) return -1;
+  return 0;
 };
-input.addEventListener("keydown", (ev) => {
-  if (!isTypeCycleHotkey(ev)) return;
+document.addEventListener("keydown", (ev) => {
+  const step = isTypeCycleStep(ev);
+  if (!step) return;
+  const target = ev.target;
+  if (
+    target && target !== input && target.closest &&
+    target.closest("input, textarea, select, [contenteditable='true']")
+  ) return;
   ev.preventDefault();
   const current = statusSelect.value;
   const index = CYCLE_TYPES.indexOf(current);
-  statusSelect.value = CYCLE_TYPES[(index + 1) % CYCLE_TYPES.length];
+  const next = index < 0 ? 0 : (index + step + CYCLE_TYPES.length) % CYCLE_TYPES.length;
+  statusSelect.value = CYCLE_TYPES[next];
   if (window.saveComposerState) window.saveComposerState();
 });
 
