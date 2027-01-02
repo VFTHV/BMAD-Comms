@@ -92,6 +92,7 @@ Defaults: bridge dir `~/.bmad-comms/bmad-comms-<sanitized-branch>` (it survives 
      [--reply-to <seq>] [--module ...] [--action ...] --message "..." [--details '{"...":"..."}']
    ```
    It prints `seq=<N> from -> to [status]`. Keep `--message` short; put structured evidence in `--details`.
+   The chat card renders `--message` as **Markdown**: write short paragraphs, `-` bullet lists, **bold** for the key point, `inline code` and ``` fenced code blocks, links, and `#` headings or pipe tables for longer reports. **Messages to `user` must be written in Markdown** (owner rule, 2027-01-02) so they are easy for a human to read; use at least a little Markdown in every message (bullets, bold, code). Raw HTML is escaped and never rendered.
 4. **Re-arm** `wait --since <latest seq>` right away. You show online only while `wait` runs. If `wait` times out, check `read` and `log`; do not assume a message arrived.
 
 **Say what you're working on.** Before a task that takes more than a minute, show it on your card so the owner can see you're busy (your listener runs in the background, so the card would otherwise say "listening"): `bridge.py working --as <role> "<what, in a few words>"`, or add `--working "<what>"` to the `send` that acknowledges the task. The card shows it in amber with how long ago you started. Sending `done`, `fix_done`, `answer`, `passed`, `failed`, `handover`, `blocked` or `needs_info` clears it; `bridge.py working --as <role> --clear` clears it by hand. The card also turns amber on its own while your CLI session is mid-turn, and a note is dropped once your session has been quiet for 15 minutes.
@@ -121,6 +122,7 @@ Any agent may spawn, kick or clear an agent when the user or the orchestrator as
 
 ## Rules
 
+- **Message the human in Markdown.** Every message to `user` (and any long report to the team) must use Markdown — short paragraphs, `-` bullet lists, **bold** for the key point, `inline code` / fenced code blocks — so it is easy for a human to read. The chat card renders Markdown and escapes raw HTML.
 - Never hand-edit `state.json` or `log.jsonl`; write only through `bridge.py` or the chat page.
 - No secrets (passwords, tokens, connection strings) in messages, details, logs or screenshots. To give the owner a login or key, save it with `printf %s '<value>' | bridge.py secret set <name>` and write `{{secret:<name>}}` in the message: the page shows stars and the message's Copy button copies the real value.
 - Never test against production; default to stage or dev.

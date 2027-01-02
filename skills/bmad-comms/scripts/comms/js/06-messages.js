@@ -41,7 +41,10 @@ const messageText = (msgEl, reveal = false) => {
     el.replaceWith(document.createTextNode(
       reveal ? (secretCache.has(name) ? secretCache.get(name) : `{{secret:${name}}}`) : "hidden"));
   });
-  return clone.textContent.trim();
+  // Markdown blocks: keep line breaks in the copied / spoken text.
+  clone.querySelectorAll("br").forEach((el) => el.replaceWith(document.createTextNode("\n")));
+  clone.querySelectorAll("p, li, pre, blockquote, h3, h4, h5, h6, tr").forEach((el) => el.append(document.createTextNode("\n")));
+  return clone.textContent.replace(/\n{3,}/g, "\n\n").trim();
 };
 const hasMissingSecret = (msgEl) =>
   Array.from(msgEl.querySelectorAll(".secret[data-secret]")).some((el) => !secretCache.has(el.dataset.secret));
@@ -136,15 +139,17 @@ messagesEl.addEventListener("click", async (ev) => {
 // (cut at a word break) with Show more / Show less. Find still searches the
 // full text, which stays in the page.
 const MESSAGE_PREVIEW_CHARS = 500;
+// Message text is rendered as Markdown (02b-markdown.js): the full text in
+// blocks; the preview is the same renderer over the cut raw text.
 const messageBodyHtml = (text) => {
   const full = String(text || "");
-  if (full.length <= MESSAGE_PREVIEW_CHARS + 80) return `<div class="msg-body">${linkify(full)}</div>`;
+  if (full.length <= MESSAGE_PREVIEW_CHARS + 80) return `<div class="msg-body md">${mdBlocks(full)}</div>`;
   let cut = full.lastIndexOf(" ", MESSAGE_PREVIEW_CHARS);
   if (cut < MESSAGE_PREVIEW_CHARS * 0.6) cut = MESSAGE_PREVIEW_CHARS;
   const preview = full.slice(0, cut).replace(/[\s.,;:]+$/, "");
-  return `<div class="msg-body collapsible collapsed">` +
-    `<span class="msg-preview">${linkify(preview)}…</span>` +
-    `<span class="msg-full">${linkify(full)}</span></div>` +
+  return `<div class="msg-body md collapsible collapsed">` +
+    `<div class="msg-preview">${mdBlocks(preview, true)}…</div>` +
+    `<div class="msg-full">${mdBlocks(full)}</div></div>` +
     `<button type="button" class="msg-more" aria-expanded="false">Show more</button>`;
 };
 messagesEl.addEventListener("click", (ev) => {
