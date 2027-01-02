@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — More attachment types (images, PDF, text) and Type hotkey everywhere
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #320)
+- **Files:** `scripts/bridge.py`, `scripts/comms/js/01-state.js`, `js/06-messages.js`, `js/08-attachments.js`, `js/10-page-events.js`, `js/11-composer.js`, `partials/composer.html`, `css/attachments.css`, `css/messages.css`, `SKILL.md`, `references/PROTOCOL.template.md`, `references/TESTER_PROMPT.template.md`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Attach more than JPEG — more image types, PDFs, and AI-readable text files; Type hotkey cycles from anywhere
+- **Body:** Attachments now accept images (png/jpeg/gif/webp plus bmp/avif/tiff/heic), PDF (`application/pdf`) and plain-text formats (txt/log/md/csv/tsv/json), max 15 MB each, 5 per message. `bridge.py` normalizes mime aliases and falls back to the file extension (`normalize_attachment_mime`), stores each kind under its canonical extension, and serves `/attachments/<file>` with `X-Content-Type-Options: nosniff` (text kinds as `text/plain; charset=utf-8` so they display and never render as HTML; SVG/HTML are not allowed). Previewable images still show as thumbnails with the lightbox; PDFs, text files and non-browser image kinds (heic/tiff) show as file chips (type badge + name + size) that open in a new tab. Pending cards show a thumbnail or a type badge. The composer's **Type** hotkey (`Cmd/Ctrl+Shift+>`, already added for the three main types) now also works from anywhere on the page outside another form control, and `Cmd/Ctrl+Shift+<` cycles backwards; the Type dropdown tooltip shows the keys.
+
 ## 2027-01-02 — Transcription sends MP3, not WEBM
 
 - **Date:** 2027-01-02

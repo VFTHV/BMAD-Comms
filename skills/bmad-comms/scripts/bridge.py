@@ -102,15 +102,84 @@ AGENT_PALETTE = [
     "#a21caf",  # fuchsia
 ]
 MAX_ATTACHMENTS = 5
-MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
-MAX_ATTACH_BODY_BYTES = 8 * 1024 * 1024
-ALLOWED_IMAGE_MIMES = {
-    "image/png": ".png",
-    "image/jpeg": ".jpg",
-    "image/gif": ".gif",
-    "image/webp": ".webp",
+MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
+MAX_ATTACH_BODY_BYTES = 22 * 1024 * 1024
+# Attachment mime -> (canonical file extension, kind). Images and PDFs are read
+# by AI natively; plain-text formats are stored and served as text/plain so the
+# browser shows them and agents can read them with the Read tool.
+ATTACHMENT_MIMES = {
+    "image/png": (".png", "image"),
+    "image/jpeg": (".jpg", "image"),
+    "image/gif": (".gif", "image"),
+    "image/webp": (".webp", "image"),
+    "image/bmp": (".bmp", "image"),
+    "image/avif": (".avif", "image"),
+    "image/tiff": (".tiff", "image"),
+    "image/heic": (".heic", "image"),
+    "application/pdf": (".pdf", "pdf"),
+    "text/plain": (".txt", "text"),
+    "text/markdown": (".md", "text"),
+    "text/csv": (".csv", "text"),
+    "application/json": (".json", "text"),
 }
-EXT_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+ATTACHMENT_MIME_ALIASES = {
+    "image/jpg": "image/jpeg",
+    "image/pjpeg": "image/jpeg",
+    "image/x-png": "image/png",
+    "image/x-bmp": "image/bmp",
+    "image/x-ms-bmp": "image/bmp",
+    "image/x-windows-bmp": "image/bmp",
+    "image/tif": "image/tiff",
+    "image/x-tiff": "image/tiff",
+    "application/x-pdf": "application/pdf",
+    "text/x-markdown": "text/markdown",
+    "application/csv": "text/csv",
+    "text/x-csv": "text/csv",
+    "text/comma-separated-values": "text/csv",
+    "application/vnd.ms-excel": "text/csv",
+    "text/json": "application/json",
+    "application/x-json": "application/json",
+}
+ATTACHMENT_EXT_MIMES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".avif": "image/avif",
+    ".tiff": "image/tiff",
+    ".tif": "image/tiff",
+    ".heic": "image/heic",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".text": "text/plain",
+    ".log": "text/plain",
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".csv": "text/csv",
+    ".tsv": "text/csv",
+    ".json": "application/json",
+}
+# What GET /attachments/<file> sends: text kinds are shown as plain text (never
+# rendered as HTML), and the response carries X-Content-Type-Options: nosniff.
+EXT_MIMES = {
+    ext: ("text/plain; charset=utf-8" if kind == "text" else mime)
+    for mime, (ext, kind) in ATTACHMENT_MIMES.items()
+}
+EXT_MIMES.update({".jpeg": "image/jpeg", ".tif": "image/tiff"})
+ATTACHMENT_TYPE_LIST = (
+    "images (png, jpeg, gif, webp, bmp, avif, tiff, heic), PDF, and text (txt, md, csv, json)"
+)
+
+
+def normalize_attachment_mime(mime: str, name: str = "") -> str:
+    value = str(mime or "").split(";")[0].strip().lower()
+    value = ATTACHMENT_MIME_ALIASES.get(value, value)
+    if value in ATTACHMENT_MIMES:
+        return value
+    ext = os.path.splitext(str(name or ""))[1].lower()
+    return ATTACHMENT_EXT_MIMES.get(ext, value)
 
 
 def now_iso() -> str:
@@ -424,18 +493,16 @@ def set_working(role: str, what: str | None) -> bool:
 
 
 def safe_attachment_name(name: str) -> str:
-    base = os.path.basename(str(name or "image.png"))
-    base = re.sub(r"[^A-Za-z0-9._-]", "_", base).strip("._") or "image"
+    base = os.path.basename(str(name or "attachment"))
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", base).strip("._") or "attachment"
     return base[:60]
 
 
 def save_attachment(name: str, mime: str, data_b64) -> dict:
-    mime = str(mime or "").split(";")[0].strip().lower()
-    if mime == "image/jpg":
-        mime = "image/jpeg"
-    if mime not in ALLOWED_IMAGE_MIMES:
+    mime = normalize_attachment_mime(mime, name)
+    if mime not in ATTACHMENT_MIMES:
         raise ValueError(
-            f"Unsupported attachment type {mime!r}; images only (png, jpeg, gif, webp)"
+            f"Unsupported attachment type {mime or 'unknown'!r}; allowed: {ATTACHMENT_TYPE_LIST}"
         )
     if not isinstance(data_b64, str) or not data_b64.strip():
         raise ValueError("attachment data must be non-empty base64")
@@ -456,9 +523,9 @@ def save_attachment(name: str, mime: str, data_b64) -> dict:
             f"attachment exceeds {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB limit"
         )
     os.makedirs(ATTACHMENTS_DIR, exist_ok=True)
-    ext = ALLOWED_IMAGE_MIMES[mime]
+    ext = ATTACHMENT_MIMES[mime][0]
     safe = safe_attachment_name(name)
-    stem = os.path.splitext(safe)[0] or "image"
+    stem = os.path.splitext(safe)[0] or "attachment"
     filename = f"att-{int(time.time() * 1000)}-{secrets.token_hex(3)}-{stem[:40]}{ext}"
     path = os.path.join(ATTACHMENTS_DIR, filename)
     with open(path, "wb") as fh:
@@ -493,10 +560,10 @@ def validate_attachments(attachments) -> list[dict]:
         path = os.path.realpath(os.path.join(ATTACHMENTS_DIR, filename))
         if not path.startswith(base + os.sep) or not os.path.isfile(path):
             raise ValueError(f"attachment not found: {filename}")
-        mime = str(item.get("mime") or "").split(";")[0].strip().lower()
-        if mime == "image/jpg":
-            mime = "image/jpeg"
-        if mime not in ALLOWED_IMAGE_MIMES:
+        mime = normalize_attachment_mime(
+            item.get("mime") or "", item.get("name") or filename
+        )
+        if mime not in ATTACHMENT_MIMES:
             raise ValueError("invalid attachment mime")
         cleaned.append(
             {
@@ -4400,6 +4467,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 mime = EXT_MIMES.get(ext, "application/octet-stream")
                 self.send_response(200)
                 self.send_header("Content-Type", mime)
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "no-store")
                 self._cors()
                 self.send_header("Content-Length", str(len(body)))
@@ -4477,7 +4545,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     return
                 try:
                     meta = save_attachment(
-                        payload.get("name") or "image.png",
+                        payload.get("name") or "attachment",
                         payload.get("mime") or "",
                         payload.get("data"),
                     )

@@ -29,7 +29,7 @@ document.addEventListener("keydown", (ev) => {
 
 attachButton.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => {
-  addImageFiles(fileInput.files);
+  addAttachmentFiles(fileInput.files);
   fileInput.value = "";
 });
 
@@ -38,26 +38,26 @@ pendingEl.addEventListener("click", (ev) => {
   if (!button) return;
   const index = pendingAttachments.findIndex((item) => item.id === button.dataset.id);
   if (index < 0) return;
-  URL.revokeObjectURL(pendingAttachments[index].previewUrl);
+  if (pendingAttachments[index].previewUrl) URL.revokeObjectURL(pendingAttachments[index].previewUrl);
   pendingAttachments.splice(index, 1);
   renderPendingAttachments();
 });
 
-// Clipboard images anywhere on the page (screenshots, copied images).
+// Clipboard files anywhere on the page (screenshots, copied images, files).
 document.addEventListener("paste", (ev) => {
   const items = ev.clipboardData?.items;
   if (!items) return;
-  const images = [];
+  const files = [];
   for (const item of items) {
-    if (item.kind === "file" && item.type && item.type.startsWith("image/")) {
+    if (item.kind === "file") {
       const file = item.getAsFile();
-      if (file) images.push(file);
+      if (file && normalizeAttachmentMime(file.type, file.name)) files.push(file);
     }
   }
-  if (images.length) {
+  if (files.length) {
     ev.preventDefault();
     errorText.textContent = "";
-    addImageFiles(images);
+    addAttachmentFiles(files);
   }
 });
 
@@ -77,8 +77,9 @@ const hideDropOverlay = () => {
   composer.classList.remove("drag-over");
 };
 
-// Drag-and-drop images anywhere over the page (Finder/Explorer/screenshot
-// tools/Cursor). Non-image files dropped from an IDE fall back to path text.
+// Drag-and-drop files anywhere over the page (Finder/Explorer/screenshot
+// tools/Cursor). Supported images, PDFs and text files attach; other files
+// dropped from an IDE fall back to path text.
 document.addEventListener("dragenter", (ev) => {
   if (!isFileDrag(ev)) return;
   dragDepth += 1;
@@ -107,13 +108,13 @@ document.addEventListener("drop", (ev) => {
   hideDropOverlay();
   errorText.textContent = "";
   const files = Array.from(ev.dataTransfer.files || []);
-  const imageFiles = files.filter((file) => file.type && file.type.startsWith("image/"));
-  const otherFiles = files.filter((file) => !(file.type && file.type.startsWith("image/")));
-  if (imageFiles.length) addImageFiles(imageFiles);
+  const attachFiles = files.filter((file) => normalizeAttachmentMime(file.type, file.name));
+  const otherFiles = files.filter((file) => !normalizeAttachmentMime(file.type, file.name));
+  if (attachFiles.length) addAttachmentFiles(attachFiles);
   const paths = files.length
     ? otherFiles.map((file) => file.path).filter(Boolean)
     : extractDroppedPaths(ev.dataTransfer);
-  if (!imageFiles.length && !paths.length) {
+  if (!attachFiles.length && !paths.length) {
     // Dragging an image/URL from a browser yields an http(s) uri-list entry, not a File.
     const text = (ev.dataTransfer.getData("text/uri-list") || ev.dataTransfer.getData("text/plain") || "").trim();
     const urlLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => /^https?:\/\//i.test(line));
@@ -121,7 +122,7 @@ document.addEventListener("drop", (ev) => {
       appendPathsToInput([urlLine]);
       return;
     }
-    errorText.textContent = "Nothing to attach: drop image files (png/jpeg/gif/webp), or drop files from the IDE to insert their paths.";
+    errorText.textContent = `Nothing to attach: drop ${ATTACHMENT_TYPE_HINT}, or drop files from the IDE to insert their paths.`;
     return;
   }
   if (paths.length) appendPathsToInput(paths);
