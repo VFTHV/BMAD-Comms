@@ -28,6 +28,15 @@
       <option value="redirect">redirect (urgent)</option>
       <option value="kick">kick (urgent, disconnects role)</option>
     </select>
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/tiff,image/heic,application/pdf,text/plain,text/markdown,text/csv,application/json,.pdf,.txt,.log,.md,.csv,.json" multiple hidden>
+  </div>
+  <div class="failed-recordings" id="failedRecordings" hidden></div>
+  <div class="reply-chip" id="replyChip" hidden></div>
+  <div class="pending-attachments" id="pendingAttachments" hidden></div>
+  <textarea id="messageInput" placeholder="Type a message for the agents… (Enter to send, Shift+Enter for newline). Paste/drop images to attach; drop a file path to reference it."></textarea>
+  <div class="composer-row composer-footer">
+    <button type="submit" class="send" id="sendButton" title="Sent as from: user. Listening agents wake when addressed or broadcast.">Send</button>
+    <span class="error" id="errorText"></span>
     <button type="button" class="icon-button attach-button" id="attachButton" title="Attach image, PDF, or text file" aria-label="Attach image, PDF, or text file">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.6 12 21a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8l9.2-9.2"/></svg>
     </button>
@@ -50,15 +59,5 @@
       <span class="record-timer" id="recordTimer" hidden>00:00</span>
       <span class="transcribe-status" id="transcribeStatus" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span>Transcribing…</span>
     </div>
-    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/tiff,image/heic,application/pdf,text/plain,text/markdown,text/csv,application/json,.pdf,.txt,.log,.md,.csv,.json" multiple hidden>
-  </div>
-  <div class="failed-recordings" id="failedRecordings" hidden></div>
-  <div class="reply-chip" id="replyChip" hidden></div>
-  <div class="pending-attachments" id="pendingAttachments" hidden></div>
-  <textarea id="messageInput" placeholder="Type a message for the agents… (Enter to send, Shift+Enter for newline). Paste/drop images to attach; drop a file path to reference it."></textarea>
-  <div class="composer-row">
-    <button type="submit" class="send" id="sendButton">Send</button>
-    <span class="hint send-hint">Sent as <code>from: user</code>. Listening agents wake when addressed or broadcast.</span>
-    <span class="error" id="errorText"></span>
   </div>
 </form>

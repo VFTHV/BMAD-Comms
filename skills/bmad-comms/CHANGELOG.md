@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Composer footer: Send hint as tooltip, Attach and recording tools on the right
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #430; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/partials/composer.html`, `scripts/comms/css/composer.css`, `scripts/comms/css/responsive.css`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Move composer hint into the Send tooltip; right-align Attach and the recording card in the footer row
+- **Body:** The composer's second row (now `.composer-footer`) holds **Send** on the left, the error text in the middle (flexible), and **Attach image** + the recording card right-aligned on the bottom-right (`margin-left: auto` on the attach button). The explanatory hint line ("Sent as `from: user`. Listening agents wake when addressed or broadcast.") was removed from the row and is now the Send button's `title` tooltip, freeing the space; the obsolete `.send-hint` phone rule is gone. The attach button is styled as a 34 px rounded tool matching the recording card. On phones the composer grid is unchanged (`display: contents` keeps Attach and the recording card on row 2 via their existing grid slots).
+
 ## 2027-01-02 — Colored bottom-panel chips and panes, compact Type dropdown, gear removed
 
 - **Date:** 2027-01-02
