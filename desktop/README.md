@@ -30,7 +30,7 @@ quits.
 
 The app can host agent terminals itself (xterm.js in the page, real PTYs via
 `node-pty`), like an IDE. The chat page gets a bottom panel with **Chat**,
-**Terminal**, **Settings** and **Transcriptions** pill tabs; the Terminal tab
+**Terminal**, **Settings** and **Transcriptions** toggle tabs; the Terminal tab
 is shown only inside the desktop app. Tabs are multi-select: click several to
 show their panes side by side, drag a tab to reorder them, and drag the
 divider between panes to resize. The arrangement is saved per window.
