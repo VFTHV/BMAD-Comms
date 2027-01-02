@@ -29,23 +29,45 @@ quits.
 ## Agent terminals
 
 The app can host agent terminals itself (xterm.js in the page, real PTYs via
-`node-pty` in the main process), like an IDE. The chat page gets a bottom
-panel with **Chat | Terminal | Settings | Transcriptions** tabs; the
-Terminal tab is shown only inside the desktop app. Closing the window or
-quitting the app closes every terminal it opened.
+`node-pty`), like an IDE. The chat page gets a bottom panel with **Chat |
+Terminal | Settings | Transcriptions** tabs; the Terminal tab is shown only
+inside the desktop app.
 
-- `terminal-host.js` owns the PTYs and serves a token-protected API on
-  `127.0.0.1` (ephemeral port). While the app runs, `~/.bmad-comms/terminal_host.json`
-  holds `{"port", "token", "pid"}` with mode 0600; the same server serves the
-  xterm JS/CSS at `/assets/` (no token, local only). Endpoints: `GET /health`,
-  `POST /spawn` (`script_path`, `cwd`, `title`, ...), `POST /kill` (`id`).
-- `preload.js` exposes `window.bmadDesktop.terminals` (list, attach, detach,
-  write, resize, kill, onData, onChanged) and `terminalAssetsBase`; the renderer
-  stays sandboxed with no Node access.
+Terminals are owned by a **detached background daemon**, not by the window
+process, so they survive closing the app, quitting it or replacing the app
+bundle on disk:
+
+- On launch the window process (`main.js`) checks `~/.bmad-comms/terminal_host.json`
+  and `/health`. If no host is running it starts the app binary again with
+  `--terminal-daemon` detached. That daemon runs `terminal-host.js` and serves
+  the token-protected API on `127.0.0.1` (ephemeral port, token in the 0600
+  `terminal_host.json`): `GET /health`, `GET /events` (Server-Sent Events for
+  output/list changes), `POST /attach` (snapshot + byte offset), `/input`,
+  `/resize`, `/spawn`, `/kill`, `/detach`, `/shutdown`, and `/assets/` for
+  xterm JS/CSS (no token, local only).
+- `terminal-client.js` (window process) proxies the renderer IPC to that API
+  and forwards the `/events` stream; `preload.js` exposes
+  `window.bmadDesktop.terminals` (list, attach, detach, write, resize, kill,
+  onData, onChanged) and `terminalAssetsBase`. The renderer stays sandboxed
+  with no Node access. Attach snapshots carry a byte offset so output that
+  arrives while attach is in flight is not written twice.
+- **Closing the window or quitting** with live terminals shows a native alert:
+  **Keep in Background** / **Stop Terminals and Quit** / **Cancel**. Keeping
+  quits only the window process; the daemon and PTYs keep running, and a
+  menu-bar tray icon shows the number of live sessions with a terminal list,
+  **Open BMAD Comms**, and **Stop All Terminals and Quit**. Choose Stop (or
+  reopen the app and quit with Stop) to end the sessions. With no live
+  terminals, quitting stops the idle daemon.
+- While sessions are kept in the background, reopening BMAD Comms (Dock,
+  Spotlight, or the tray icon's **Open BMAD Comms**) reconnects to the same
+  daemon, terminal tabs and scrollback. Reinstalling or rebuilding the app
+  bundle also leaves a running daemon and its sessions alive; the new window
+  attaches to it. The tray icon lives in the daemon, so it stays visible after
+  the app window closes and disappears when the daemon stops.
 - `bridge.py spawn` picks the target from the chat's `.terminal.json` setting
-  (`auto` = desktop app when the host answers, else iTerm/Terminal):
-  `--terminal auto` (default), `--terminal electron` (fails if the app is not
-  running), `--terminal iterm`, `--terminal terminal`. Spawned electron
+  (`auto` = desktop terminal host when the host answers, else iTerm/Terminal):
+  `--terminal auto` (default), `--terminal electron` (fails if the host is not
+  reachable), `--terminal iterm`, `--terminal terminal`. Spawned electron
   terminals are recorded in `.electron_terminals.json` and closed on kick,
   clear or swap through `POST /kill`.
 - Terminal scripts run through the user's login shell (`$SHELL -ilc`), so the

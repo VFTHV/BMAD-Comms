@@ -12,26 +12,56 @@
 // so the hub's pid/port files, code hash and Tailscale remote setting stay
 // consistent).
 //
-// The app also hosts agent terminals (xterm.js + node-pty; see
-// terminal-host.js). bridge.py spawns into them when the chat's terminal
-// target says so; closing the window or quitting the app closes every
-// terminal.
+// Agent terminals (xterm.js + node-pty; see terminal-host.js and
+// terminal-client.js) live in a detached background daemon, so they survive
+// closing the app, quitting it or reinstalling the bundle. Closing the window
+// or quitting asks whether to keep live sessions in the background; while
+// sessions are kept, the daemon shows a menu-bar icon with the session count
+// and an "Open BMAD Comms" action. Reopening the app reconnects to the same
+// terminals and their scrollback.
 
-const { app, BrowserWindow, Menu, session, shell, systemPreferences } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  dialog,
+  ipcMain,
+  nativeImage,
+  session,
+  shell,
+  systemPreferences,
+} = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const terminalHost = require("./terminal-host");
+const terminalClient = require("./terminal-client");
 
 const HUB_PORT = Number(process.env.BMAD_COMMS_HUB_PORT) || 8764;
 const HUB_ORIGIN = `http://127.0.0.1:${HUB_PORT}`;
 const HUB_URL = `${HUB_ORIGIN}/`;
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const APP_NAME = "BMAD Comms";
+const IS_DAEMON = process.argv.includes("--terminal-daemon");
+// 16x16 template terminal icon: rounded window with ">_" prompt (black alpha).
+const TRAY_ICON_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAALElEQVR42mNgGGzgP5EYp2ZSLBrkBvynhgv+D7gLsEXtEIoFsgygOCkPDAAAHQQt05YPYxcAAAAASUVORK5CYII=";
 
 let mainWindow = null;
+let tray = null;
+let trayTerminals = [];
+let allowQuit = false;
+let quitDialogOpen = false;
+let daemonStopping = false;
+
+function cleanEnv() {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
 
 function scriptsCandidates() {
   return [
@@ -308,14 +338,274 @@ function createWindow(url = HUB_URL) {
 
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
 
+  win.on("close", (event) => {
+    if (!allowQuit) {
+      // Closing the window behaves like quitting the app: terminal sessions
+      // are in the background daemon, so ask whether to keep or stop them.
+      event.preventDefault();
+      app.quit();
+    }
+  });
+
   win.loadURL(url).catch(() => {});
   return win;
 }
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
+function broadcastRenderer(channel, payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    const wc = win.webContents;
+    if (!wc.isDestroyed()) wc.send(channel, payload);
+  }
+}
+
+function setupTerminalBridge() {
+  ipcMain.on("bmad-term-config", (event) => {
+    event.returnValue = { assetsBase: terminalClient.getAssetsBase() };
+  });
+  ipcMain.handle("bmad-term-list", () => terminalClient.list());
+  ipcMain.handle("bmad-term-attach", (_event, id) => terminalClient.attach(String(id)));
+  ipcMain.handle("bmad-term-detach", (_event, id) => terminalClient.detach(String(id)));
+  ipcMain.handle("bmad-term-kill", (_event, id) => terminalClient.kill(String(id)));
+  ipcMain.on("bmad-term-input", (_event, id, data) => {
+    terminalClient.write(String(id), String(data ?? ""));
+  });
+  ipcMain.on("bmad-term-resize", (_event, id, cols, rows) => {
+    terminalClient.resize(String(id), cols, rows);
+  });
+  terminalClient.onData((payload) => broadcastRenderer("bmad-term-data", payload));
+  terminalClient.onChanged((payload) => broadcastRenderer("bmad-term-changed", payload));
+}
+
+function launchDaemon() {
+  // Give the background daemon its own Electron profile so it can run beside
+  // the window process (same default userData would collide on Chromium's
+  // profile lock).
+  const profile = path.join(os.homedir(), ".bmad-comms", "terminal-daemon-profile");
+  try {
+    fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+  } catch {
+    // best effort; Electron will create it
+  }
+  const args = process.defaultApp ? [app.getAppPath(), "--terminal-daemon"] : ["--terminal-daemon"];
+  args.push(`--user-data-dir=${profile}`);
+  const child = spawn(process.execPath, args, {
+    detached: true,
+    stdio: "ignore",
+    env: cleanEnv(),
+  });
+  child.on("error", (err) => console.error("terminal daemon failed to launch:", err));
+  child.unref();
+}
+
+function appBundlePath() {
+  try {
+    const exe = fs.realpathSync(process.execPath);
+    const bundle = path.dirname(path.dirname(path.dirname(exe)));
+    if (bundle.endsWith(".app")) return bundle;
+  } catch {
+    // not a packaged app bundle
+  }
+  return null;
+}
+
+function openMainApp() {
+  if (process.defaultApp) {
+    const child = spawn(process.execPath, [app.getAppPath()], {
+      detached: true,
+      stdio: "ignore",
+      env: cleanEnv(),
+    });
+    child.on("error", () => {});
+    child.unref();
+    return;
+  }
+  const bundle = appBundlePath();
+  if (process.platform === "darwin" && bundle) {
+    const child = spawn("open", ["-a", bundle], { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+    return;
+  }
+  const child = spawn(process.execPath, [], { detached: true, stdio: "ignore", env: cleanEnv() });
+  child.on("error", () => {});
+  child.unref();
+}
+
+async function confirmStopDaemon() {
+  if (daemonStopping) return;
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    buttons: ["Stop All Terminals", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    message: "Stop all terminal sessions?",
+    detail:
+      "This closes every terminal running in the background, including agent sessions. BMAD Comms stays open.",
+  });
+  if (response !== 0) return;
+  quitDaemon();
+}
+
+function quitDaemon() {
+  if (daemonStopping) return;
+  daemonStopping = true;
+  trayTerminals = [];
+  terminalHost.stopTerminalHost();
+  if (tray) {
+    try {
+      tray.destroy();
+    } catch {
+      // already gone
+    }
+    tray = null;
+  }
+  // Give closeTerminal's 800 ms SIGKILL fallback a moment before exiting.
+  setTimeout(() => app.quit(), 900);
+}
+
+function updateTray(terminals) {
+  trayTerminals = Array.isArray(terminals) ? terminals : [];
+  if (!tray) return;
+  const active = trayTerminals.filter((term) => !term.exited).length;
+  if (process.platform === "darwin" && typeof tray.setTitle === "function") {
+    tray.setTitle(active > 0 ? ` ${active}` : "");
+  }
+  tray.setToolTip(
+    active > 0
+      ? `BMAD Comms — ${active} terminal session${active === 1 ? "" : "s"} running in the background`
+      : "BMAD Comms — terminal background host (no live sessions)",
+  );
+  const items = [
+    { label: "Open BMAD Comms", click: () => openMainApp() },
+    { type: "separator" },
+  ];
+  if (!trayTerminals.length) {
+    items.push({ label: "No terminal sessions", enabled: false });
+  } else {
+    trayTerminals.slice(0, 20).forEach((term) => {
+      const title = term.title || term.participant || term.id;
+      const suffix = term.participant ? ` (${term.participant})` : "";
+      items.push({
+        label: `${term.exited ? "○" : "●"} ${title}${suffix}${term.exited ? " — exited" : ""}`,
+        click: () => openMainApp(),
+      });
+    });
+    if (trayTerminals.length > 20) {
+      items.push({ label: `… and ${trayTerminals.length - 20} more`, enabled: false });
+    }
+  }
+  items.push({ type: "separator" });
+  items.push({ label: "Stop All Terminals and Quit", click: () => confirmStopDaemon() });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+function createTray() {
+  if (tray) return;
+  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+  if (process.platform === "darwin") icon.setTemplateImage(true);
+  tray = new Tray(icon);
+  tray.on("click", () => openMainApp());
+  updateTray(terminalHost.listTerminals());
+}
+
+function runDaemon() {
+  app.setName(APP_NAME);
+  app.whenReady().then(async () => {
+    if (process.platform === "darwin" && app.dock) app.dock.hide();
+    const existing = terminalClient.readHostInfo();
+    if (existing && existing.pid !== process.pid) {
+      const health = await terminalClient.healthCheck(existing);
+      if (health) {
+        app.quit();
+        return;
+      }
+    }
+    try {
+      await terminalHost.startTerminalHost({
+        rootDir: app.getAppPath(),
+        onChange: (list) => updateTray(list),
+        onShutdown: () => quitDaemon(),
+      });
+    } catch (err) {
+      console.error("terminal daemon failed to start:", err);
+      app.quit();
+      return;
+    }
+    createTray();
+    updateTray(terminalHost.listTerminals());
+  });
+  app.on("window-all-closed", () => {
+    // The daemon has no windows; keep running until stopped from the tray,
+    // from /shutdown, or by a signal.
+  });
+  app.on("before-quit", () => {
+    if (!daemonStopping) {
+      daemonStopping = true;
+      terminalHost.stopTerminalHost();
+    }
+  });
+  process.on("SIGTERM", () => quitDaemon());
+  process.on("SIGINT", () => quitDaemon());
+}
+
+function askTerminalDecision(terminals) {
+  const active = terminals.filter((term) => !term.exited);
+  if (!active.length) return Promise.resolve("stop");
+  const count = active.length;
+  const options = {
+    type: "question",
+    buttons: ["Keep in Background", "Stop Terminals and Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+    message: `Keep ${count} terminal session${count === 1 ? "" : "s"} running in the background?`,
+    detail:
+      "Keeping them lets agents and shells keep working after BMAD Comms closes. " +
+      "Reopen BMAD Comms to see them again, or use the menu-bar icon to stop them. " +
+      "Stopping closes every terminal session and its processes.",
+  };
+  const promise =
+    mainWindow && !mainWindow.isDestroyed()
+      ? dialog.showMessageBox(mainWindow, options)
+      : dialog.showMessageBox(options);
+  return promise.then(({ response }) => {
+    if (response === 0) return "keep";
+    if (response === 1) return "stop";
+    return "cancel";
+  });
+}
+
+async function decideAndQuit() {
+  if (quitDialogOpen) return;
+  quitDialogOpen = true;
+  try {
+    const terminals = await terminalClient.list();
+    const decision = await askTerminalDecision(terminals);
+    if (decision === "cancel") {
+      quitDialogOpen = false;
+      return;
+    }
+    if (decision === "keep") {
+      // Leave the background daemon and its terminals running; only detach
+      // this window process.
+      terminalClient.close();
+    } else {
+      await terminalClient.shutdownHost();
+    }
+    allowQuit = true;
+    quitDialogOpen = false;
+    app.quit();
+  } catch (err) {
+    console.error("terminal quit prompt failed:", err);
+    allowQuit = true;
+    quitDialogOpen = false;
+    terminalClient.close();
+    app.quit();
+  }
+}
+
+function runNormal() {
   app.setName(APP_NAME);
   app.on("second-instance", () => {
     if (!mainWindow) return;
@@ -327,8 +617,9 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     configurePermissions();
     buildMenu();
+    setupTerminalBridge();
     try {
-      await terminalHost.startTerminalHost({ rootDir: app.getAppPath() });
+      await terminalClient.ensureHost({ launchDaemon });
     } catch (err) {
       console.error("terminal host failed to start:", err);
     }
@@ -341,22 +632,33 @@ if (!gotLock) {
     mainWindow = createWindow(url);
     app.on("activate", async () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        try {
-          await terminalHost.startTerminalHost({ rootDir: app.getAppPath() });
-        } catch (err) {
-          console.error("terminal host failed to start:", err);
-        }
         mainWindow = createWindow(HUB_URL);
       }
     });
   });
 
-  app.on("before-quit", () => {
-    terminalHost.stopTerminalHost();
+  app.on("before-quit", (event) => {
+    if (allowQuit) return;
+    event.preventDefault();
+    decideAndQuit();
+  });
+
+  app.on("will-quit", () => {
+    terminalClient.close();
   });
 
   app.on("window-all-closed", () => {
-    terminalHost.stopTerminalHost();
     if (process.platform !== "darwin") app.quit();
   });
+}
+
+if (IS_DAEMON) {
+  runDaemon();
+} else {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    runNormal();
+  }
 }

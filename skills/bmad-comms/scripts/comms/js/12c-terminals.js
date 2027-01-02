@@ -1,6 +1,6 @@
 // Terminal tab for the desktop app: xterm.js views on agent terminals hosted
-// by the desktop app's terminal host (node-pty). Each terminal is a real PTY
-// owned by the app; closing the app closes every terminal. In a browser
+// by the desktop app's background terminal daemon (node-pty). Each terminal is
+// a real PTY that survives closing and reopening the app. In a browser
 // window.bmadDesktop is absent and none of this runs.
 const terminalDesktop =
   window.bmadDesktop && window.bmadDesktop.terminals && window.bmadDesktop.terminalAssetsBase
@@ -160,7 +160,15 @@ const ensureTerminalView = async (info) => {
   pane.className = "terminal-pane";
   pane.dataset.id = info.id;
   stage.appendChild(pane);
-  const view = { pane, term: null, fit: null, exited: Boolean(info.exited) };
+  const view = {
+    pane,
+    term: null,
+    fit: null,
+    exited: Boolean(info.exited),
+    attached: false,
+    attachOffset: null,
+    pendingData: [],
+  };
   terminalViews.set(info.id, view);
   try {
     await loadXtermAssets();
@@ -194,7 +202,24 @@ const ensureTerminalView = async (info) => {
       term.dispose();
       return;
     }
-    if (reply && reply.history) term.write(reply.history);
+    if (!reply) {
+      pane.classList.add("active");
+      pane.textContent = "Could not open terminal: terminal not found";
+      return;
+    }
+    if (reply.history) term.write(reply.history);
+    view.attachOffset = typeof reply.offset === "number" ? reply.offset : null;
+    view.exited = Boolean(reply.exited);
+    view.attached = true;
+    // Output events that arrived while attach was in flight may already be
+    // in the history snapshot; skip those by byte offset, then write the rest.
+    const pending = view.pendingData.splice(0);
+    pending.forEach((msg) => {
+      if (view.attachOffset !== null && typeof msg.offset === "number" && msg.offset < view.attachOffset) {
+        return;
+      }
+      if (msg.data) term.write(msg.data);
+    });
     view.pane.classList.toggle("exited", view.exited);
     if (info.id === activeTerminalId) {
       requestAnimationFrame(() => {
@@ -287,7 +312,12 @@ const initTerminals = () => {
   terminalDesktop.terminals.onData((msg) => {
     if (!msg || typeof msg.id !== "string") return;
     const view = terminalViews.get(msg.id);
-    if (view && view.term) view.term.write(msg.data || "");
+    if (!view || !view.term) return;
+    if (!view.attached) {
+      view.pendingData.push(msg);
+      return;
+    }
+    view.term.write(msg.data || "");
   });
   terminalDesktop.terminals.onChanged((payload) => {
     applyTerminals(payload && payload.terminals);

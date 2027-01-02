@@ -1308,7 +1308,7 @@ ITERM_WINDOW_FILE = os.path.join(BASE_DIR, ".iterm_window")
 ITERM_SESSIONS_FILE = os.path.join(BASE_DIR, ".iterm_sessions.json")
 # Chat's terminal target setting (auto / electron / iterm), written by the chat page.
 TERMINAL_TARGET_FILE = os.path.join(BASE_DIR, ".terminal.json")
-# Desktop app terminal host: {"port", "token", "pid"} while the app is running.
+# Desktop app terminal host (background daemon): {"port", "token", "pid"}.
 TERMINAL_HOST_FILE = os.path.join(os.path.expanduser("~/.bmad-comms"), "terminal_host.json")
 # participant id -> {"terminal": desktop app terminal id, "cli": claude|cursor}.
 ELECTRON_TERMINALS_FILE = os.path.join(BASE_DIR, ".electron_terminals.json")

@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Desktop terminal sessions survive closing, quitting and reinstalling
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #389)
+- **Files:** `desktop/main.js`, `desktop/terminal-host.js`, `desktop/terminal-client.js` (new), `desktop/README.md`, `scripts/bridge.py` (comment), `scripts/comms/js/12c-terminals.js`, `scripts/comms/js/12d-terminal-target.js`, `scripts/comms/partials/bottom-panel.html`, `references/maintaining.md`, `references/managing-agents.md`, `CHANGELOG.md`
+- **Title:** Keep desktop app terminal sessions alive across app close, quit and reinstall
+- **Body:** The desktop app's PTYs now live in a detached background daemon (the app binary started with `--terminal-daemon`, no window, hidden from the Dock) instead of the Electron window process. `terminal-host.js` no longer uses Electron IPC; it serves a token-protected HTTP API on `127.0.0.1` (`/health` with `app_connected`, `/events` SSE stream, `/attach` with history + byte offset, `/input`, `/resize`, `/spawn`, `/kill`, `/detach`, `/shutdown`, and `/assets/`). The new `terminal-client.js` finds an existing host through `terminal_host.json`, starts the daemon when none answers, proxies the renderer's existing `window.bmadDesktop.terminals` IPC to the HTTP API, and streams `/events`; attach offsets suppress output that arrived while attach was in flight. Closing the window or quitting with live terminals now shows a native alert: **Keep in Background** (quit only the window process, leave PTYs running), **Stop Terminals and Quit**, or **Cancel**. While sessions are kept, the daemon shows a menu-bar tray icon with the live session count, terminal list, **Open BMAD Comms**, and **Stop All Terminals and Quit**; reopening the app reconnects to the same terminals and scrollback, and replacing the app bundle on disk does not kill the daemon. With no live terminals, quitting stops the idle daemon. The Terminal tab's attach race is fixed by the byte offsets; the settings hint distinguishes an open app from a background host. `bridge.py` continues to discover the host through `terminal_host.json` (comment updated).
+
 ## 2027-01-02 — Security hardening for the skills.sh audit
 
 - **Date:** 2027-01-02
