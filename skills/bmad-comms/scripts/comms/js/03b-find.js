@@ -169,6 +169,8 @@ findInput.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") {
     ev.preventDefault();
     gotoFind(ev.shiftKey ? 1 : -1);
+  } else if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) {
+    return;
   } else if (ev.key === "ArrowUp") {
     ev.preventDefault();
     gotoFind(-1);

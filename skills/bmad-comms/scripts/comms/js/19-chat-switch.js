@@ -33,6 +33,7 @@ const chatDotClass = (chat) => (chat.agents?.working ? "busy" : (chat.agents?.on
 if (HUB_BASE !== null) {
   const hubHref = (path) => `${HUB_BASE}/${path}`;
   let lastChatsHtml = "";
+  let chatList = [];
   const chatItemHtml = (chat) =>
     `<a class="chat-item" href="${esc(hubHref(chat.path))}"${chat.id === HUB_CHAT_ID ? ' aria-current="page"' : ""}>` +
     `<span class="dot ${chatDotClass(chat)}"></span>` +
@@ -51,11 +52,12 @@ if (HUB_BASE !== null) {
       if (!res.ok) return;
       const data = await res.json();
       if (!data || data.hub !== true || !Array.isArray(data.chats)) return;
+      chatList = data.chats;
       renderChats(data.chats);
       if (chatSwitchButton.disabled) {
         chatSwitchButton.disabled = false;
         chatSwitchButton.setAttribute("aria-expanded", "false");
-        chatSwitchButton.title = "Switch chat";
+        chatSwitchButton.title = "Switch chat (Cmd/Ctrl+Shift+↑/↓ cycles chats)";
       }
     } catch { /* no hub answered: keep the chip plain */ }
   };
@@ -73,6 +75,41 @@ if (HUB_BASE !== null) {
       setChatMenu(false);
       chatSwitchButton.focus();
     }
+  });
+  // Cmd/Ctrl+Shift+ArrowDown / ArrowUp switches to the next / previous chat
+  // in the dropdown list (wrapping), so chats can be changed without opening
+  // the menu. Only exists under the hub; on a plain chat page there is no list.
+  let cyclingChat = false;
+  let chatNavigating = false;
+  const cycleChat = async (step) => {
+    if (cyclingChat || chatNavigating) return;
+    cyclingChat = true;
+    try {
+      if (!chatList.length) await loadChats();
+      if (!chatList.length) return;
+      const index = chatList.findIndex((chat) => chat.id === HUB_CHAT_ID);
+      const nextIndex = index < 0
+        ? (step > 0 ? 0 : chatList.length - 1)
+        : (index + step + chatList.length) % chatList.length;
+      const next = chatList[nextIndex];
+      if (!next || !next.path || next.id === HUB_CHAT_ID) return;
+      chatNavigating = true;
+      location.assign(hubHref(next.path));
+    } finally {
+      cyclingChat = false;
+    }
+  };
+  document.addEventListener("keydown", (ev) => {
+    if (ev.defaultPrevented || ev.altKey || !ev.shiftKey) return;
+    if (!(ev.metaKey || ev.ctrlKey)) return;
+    if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+    const target = ev.target;
+    if (
+      target && target !== input && target.closest &&
+      target.closest("input, textarea, select, [contenteditable='true'], .panel-terminal")
+    ) return;
+    ev.preventDefault();
+    cycleChat(ev.key === "ArrowDown" ? 1 : -1);
   });
   loadChats();
   setInterval(loadChats, 10_000);

@@ -278,6 +278,7 @@ panelTabButtons.forEach((tab) => {
     togglePanel(tab.dataset.panel);
   });
   tab.addEventListener("keydown", (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
     if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
     ev.preventDefault();
     const visible = Array.from(panelTabsEl ? panelTabsEl.querySelectorAll(".panel-tab") : panelTabButtons)

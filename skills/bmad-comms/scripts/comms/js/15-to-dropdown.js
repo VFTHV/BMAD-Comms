@@ -3,6 +3,7 @@
 toTrigger.addEventListener("click", () => setToPopoverOpen(!toPopoverOpen));
 
 toTrigger.addEventListener("keydown", (ev) => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
   if (ev.key === "ArrowDown" && !toPopoverOpen) {
     ev.preventDefault();
     setToPopoverOpen(true);
