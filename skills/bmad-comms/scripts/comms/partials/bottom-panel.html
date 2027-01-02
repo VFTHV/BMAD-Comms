@@ -1,0 +1,65 @@
+<div class="bottom-panel" id="bottomPanel">
+  <div class="composer-handle" id="composerHandle" title="Drag to resize panel"></div>
+  <div class="panel-tabs" role="tablist" aria-label="Chat, terminal, settings and transcriptions">
+    <button type="button" class="panel-tab active" role="tab" id="panelTabChat" data-panel="chat" aria-controls="panelViewChat" aria-selected="true">Chat</button>
+    <button type="button" class="panel-tab" role="tab" id="panelTabTerminal" data-panel="terminal" aria-controls="panelViewTerminal" aria-selected="false" hidden>Terminal <span class="panel-tab-count" id="terminalTabCount" hidden></span></button>
+    <button type="button" class="panel-tab" role="tab" id="panelTabSettings" data-panel="settings" aria-controls="panelViewSettings" aria-selected="false">Settings</button>
+    <button type="button" class="panel-tab" role="tab" id="panelTabTranscripts" data-panel="transcripts" aria-controls="panelViewTranscripts" aria-selected="false">Transcriptions <span class="panel-tab-count" id="transcriptTabCount" hidden></span></button>
+  </div>
+  <div class="panel-body">
+    <div class="panel-view panel-chat" id="panelViewChat" role="tabpanel" aria-labelledby="panelTabChat" data-view="chat">
+<!-- @include composer.html indent=6 -->
+    </div>
+    <div class="panel-view panel-terminal" id="panelViewTerminal" role="tabpanel" aria-labelledby="panelTabTerminal" data-view="terminal" hidden>
+      <div class="terminal-tabs-bar" id="terminalTabsBar" role="tablist" aria-label="Open terminals"></div>
+      <div class="terminal-stage" id="terminalStage">
+        <div class="terminal-empty" id="terminalEmpty">No agent terminals yet. Spawn an agent while the terminal target is Auto or Desktop app and its terminal opens here.</div>
+      </div>
+    </div>
+    <div class="panel-view panel-settings" id="panelViewSettings" role="tabpanel" aria-labelledby="panelTabSettings" data-view="settings" hidden>
+      <div class="settings-panel" id="settingsPanel">
+        <div class="settings-form">
+          <div class="terminal-setting">
+            <span class="settings-heading">Agent terminals open in</span>
+            <div class="terminal-target-options" role="radiogroup" aria-label="Agent terminals open in">
+              <label><input type="radio" name="terminalTarget" value="auto" checked> Auto <span class="hint">desktop app when open, else iTerm</span></label>
+              <label><input type="radio" name="terminalTarget" value="electron"> Desktop app</label>
+              <label><input type="radio" name="terminalTarget" value="iterm"> iTerm</label>
+            </div>
+            <span class="hint" id="terminalTargetHint"></span>
+          </div>
+          <label for="whisperApiKey">OpenAI API key</label>
+          <input id="whisperApiKey" name="whisperApiKey" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="sk-...">
+          <label><input id="pasteTranscript" type="checkbox" checked> Paste transcript into the message box</label>
+          <label><input id="copyTranscript" type="checkbox" checked> Copy transcript to the clipboard</label>
+          <label><input id="neuralVoice" type="checkbox" checked> Read aloud with the neural voice (the text goes to Microsoft's online read-aloud; off = this device's voice)</label>
+          <label>Neural voice <input id="ttsVoice" type="text" value="en-US-AvaMultilingualNeural" spellcheck="false" autocomplete="off"></label>
+          <label>Reading speed
+            <select id="ttsSpeed">
+              <option value="-20">0.8x</option>
+              <option value="0" selected>1x</option>
+              <option value="25">1.25x</option>
+              <option value="50">1.5x</option>
+              <option value="75">1.75x</option>
+              <option value="100">2x</option>
+            </select>
+          </label>
+          <span class="hint" id="ttsHint" hidden>The neural voice is not installed on this computer, so Read aloud uses the device voice. To install it (free, no account), run <code>uv tool install edge-tts</code> in a terminal (if that is refused because ~/.local is not yours, run <code>UV_TOOL_DIR=~/.bmad-comms/tools/uv UV_TOOL_BIN_DIR=~/.bmad-comms/tools/bin uv tool install edge-tts</code>), then reload this page.</span>
+          <label>Record / stop hotkey <input id="hotkeyRecord" type="text" value="Control+R"></label>
+          <label>Pause hotkey <input id="hotkeyPause" type="text" value="Control+P"></label>
+          <button type="button" id="saveSettingsBtn">Save settings</button>
+          <span class="hint" id="settingsHint">The API key stays on this machine and is never written to chat logs. Checkboxes save as soon as you change them.</span>
+        </div>
+      </div>
+    </div>
+    <div class="panel-view panel-transcripts" id="panelViewTranscripts" role="tabpanel" aria-labelledby="panelTabTranscripts" data-view="transcripts" hidden>
+      <section class="transcript-history" aria-labelledby="transcriptHistoryTitle">
+        <div class="history-head">
+          <h3 id="transcriptHistoryTitle">Last 100 transcriptions <span class="history-count" id="transcriptHistoryCount"></span></h3>
+          <button type="button" class="history-ghost" id="clearTranscriptsBtn" disabled>Clear all</button>
+        </div>
+        <div class="history-list" id="transcriptHistory"></div>
+      </section>
+    </div>
+  </div>
+</div>

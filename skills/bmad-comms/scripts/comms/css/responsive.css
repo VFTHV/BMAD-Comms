@@ -162,4 +162,11 @@
   #errorText:empty { display: none; }
   button.icon-button { width: 36px; height: 36px; }
   .record-card { padding: 0; gap: 4px; border: 0; background: transparent; }
+  /* Bottom panel on a phone: the tabs stay compact; the active view sizes itself. */
+  .bottom-panel { height: auto !important; max-height: 82dvh; min-height: 0; }
+  .panel-tab { padding: 8px 10px; font-size: 13px; }
+  .panel-settings { padding: 10px; }
+  .panel-settings .settings-panel { grid-template-columns: 1fr; max-height: none; overflow-y: visible; }
+  .panel-transcripts { padding: 10px; min-height: 220px; }
+  .panel-terminal { min-height: 280px; }
 }

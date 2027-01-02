@@ -7,10 +7,15 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . \"BMAD Comms\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar --app-bundle-id=local.bmad-comms --app-category-type=public.app-category.developer-tools --extend-info extend-info.plist && codesign --force --deep --sign - \"dist/BMAD Comms-darwin-arm64/BMAD Comms.app\""
+    "package": "chmod +x node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper 2>/dev/null || true; electron-packager . \"BMAD Comms\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar.unpackDir=node_modules/node-pty --app-bundle-id=local.bmad-comms --app-category-type=public.app-category.developer-tools --extend-info extend-info.plist && codesign --force --deep --sign - \"dist/BMAD Comms-darwin-arm64/BMAD Comms.app\""
   },
   "devDependencies": {
     "@electron/packager": "^18.4.4",
     "electron": "^33.4.11"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0"
   }
 }
