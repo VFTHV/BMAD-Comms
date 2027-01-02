@@ -176,7 +176,7 @@
   .panel-settings { padding: 10px; }
   .panel-settings .settings-panel { grid-template-columns: 1fr; max-height: none; overflow-y: visible; }
   .panel-transcripts { padding: 10px; min-height: 220px; }
-  .panel-terminal { min-height: 280px; }
+  .panel-terminal { min-height: 110px; }
   .terminal-sidebar { flex-basis: 145px; }
   .terminal-sidebar-hint { display: none; }
 }
