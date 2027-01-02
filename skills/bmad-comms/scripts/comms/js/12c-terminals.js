@@ -31,6 +31,7 @@ const TERMINAL_THEME = {
 };
 let terminalsState = [];
 let activeTerminalId = "";
+let creatingShellTerminal = false;
 const terminalViews = new Map();
 let xtermLoadPromise = null;
 
@@ -240,6 +241,34 @@ const closeTerminal = (id) => {
   terminalDesktop.terminals.kill(id).catch(() => {});
 };
 
+const createShellTerminal = async () => {
+  if (!terminalDesktop || creatingShellTerminal) return;
+  creatingShellTerminal = true;
+  const btn = $("newTerminalBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(API_BASE + "/api/terminal/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.id) throw new Error(data.error || `HTTP ${res.status}`);
+    const list = await terminalDesktop.terminals.list();
+    applyTerminals(list);
+    selectTerminal(data.id);
+  } catch (err) {
+    const empty = $("terminalEmpty");
+    if (empty) {
+      empty.hidden = false;
+      empty.textContent = `Could not start a terminal: ${err && err.message ? err.message : err}`;
+    }
+  } finally {
+    creatingShellTerminal = false;
+    if (btn) btn.disabled = false;
+  }
+};
+
 const terminalsOnShow = () => {
   if (!terminalDesktop) return;
   terminalDesktop.terminals
@@ -267,7 +296,17 @@ const initTerminals = () => {
     .list()
     .then(applyTerminals)
     .catch(() => {});
+  const newBtn = $("newTerminalBtn");
+  if (newBtn) newBtn.addEventListener("click", createShellTerminal);
   window.addEventListener("resize", () => fitTerminal(activeTerminalId));
+  window.addEventListener("focus", () => {
+    const view = $("panelViewTerminal");
+    if (view && !view.hidden) terminalsOnShow();
+  });
+  document.addEventListener("visibilitychange", () => {
+    const view = $("panelViewTerminal");
+    if (!document.hidden && view && !view.hidden) terminalsOnShow();
+  });
   const stage = $("terminalStage");
   if (stage && window.ResizeObserver) {
     new ResizeObserver(() => fitTerminal(activeTerminalId)).observe(stage);

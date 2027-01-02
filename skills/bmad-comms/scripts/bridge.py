@@ -1343,6 +1343,36 @@ def terminal_target_status() -> dict:
     return {"target": read_terminal_target(), "electron": electron_available()}
 
 
+def create_desktop_shell() -> dict:
+    """Open a plain login shell terminal in the desktop app's Terminal tab."""
+    if not electron_available():
+        raise ValueError("the BMAD Comms desktop app is not running; open the app to start a terminal")
+    workspace = bridge_workspace() or os.getcwd()
+    if not os.path.isdir(workspace):
+        workspace = os.path.expanduser("~")
+    folder = spawn_dir()
+    os.makedirs(folder, exist_ok=True)
+    os.chmod(folder, 0o700)
+    script_path = os.path.join(folder, "shell.sh")
+    fd = os.open(script_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("#!/bin/bash\nexec \"${SHELL:-/bin/zsh}\" -il\n")
+    shell_name = os.path.basename(os.environ.get("SHELL") or "/bin/zsh")
+    folder_name = os.path.basename(workspace.rstrip(os.sep)) or workspace
+    title = f"{shell_name} {folder_name}"
+    meta = electron_request("POST", "/spawn", {
+        "script_path": script_path,
+        "cwd": workspace,
+        "title": title,
+        "participant": "",
+        "kind": "shell",
+        "cli": "",
+    }, timeout=10.0)
+    if not isinstance(meta, dict) or not isinstance(meta.get("id"), str):
+        raise ValueError("the BMAD Comms desktop app did not accept the terminal; is it still running?")
+    return {"id": meta["id"], "title": meta.get("title") or title}
+
+
 def resolve_terminal(requested: str | None, explicit: bool = False) -> str:
     """Resolve where spawn opens its terminal: electron, iterm or terminal."""
     req = requested or "auto"
@@ -4701,6 +4731,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                         "ok": True,
                         "bridge_dir": BASE_DIR,
                         "port": self.server.server_port,
+                        "workspace": bridge_workspace(),
                     }
                 )
                 return
@@ -4807,6 +4838,17 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     self._json({"error": str(exc)}, code=500)
                     return
                 self._json(terminal_target_status())
+                return
+            if parsed.path == "/api/terminal/new":
+                try:
+                    info = create_desktop_shell()
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                except OSError as exc:
+                    self._json({"error": str(exc)}, code=500)
+                    return
+                self._json(info)
                 return
             if parsed.path == "/api/tts":
                 payload, err = self._read_json(20_000)

@@ -11,9 +11,20 @@
 <!-- @include composer.html indent=6 -->
     </div>
     <div class="panel-view panel-terminal" id="panelViewTerminal" role="tabpanel" aria-labelledby="panelTabTerminal" data-view="terminal" hidden>
-      <div class="terminal-tabs-bar" id="terminalTabsBar" role="tablist" aria-label="Open terminals"></div>
-      <div class="terminal-stage" id="terminalStage">
-        <div class="terminal-empty" id="terminalEmpty">No agent terminals yet. Spawn an agent while the terminal target is Auto or Desktop app and its terminal opens here.</div>
+      <div class="terminal-layout">
+        <div class="terminal-main">
+          <div class="terminal-stage" id="terminalStage">
+            <div class="terminal-empty" id="terminalEmpty">No terminals yet. Click + to open a shell in this workspace — run <code>claude</code> and <code>/bmad-comms</code> to join the chat.</div>
+          </div>
+        </div>
+        <aside class="terminal-sidebar" aria-label="Terminals">
+          <div class="terminal-sidebar-head">
+            <span class="terminal-sidebar-title">Terminals</span>
+            <button type="button" class="terminal-new-btn" id="newTerminalBtn" title="New terminal" aria-label="New terminal">+</button>
+          </div>
+          <div class="terminal-tabs-bar" id="terminalTabsBar" role="tablist" aria-label="Open terminals"></div>
+          <div class="terminal-sidebar-hint">+ opens a shell in this workspace</div>
+        </aside>
       </div>
     </div>
     <div class="panel-view panel-settings" id="panelViewSettings" role="tabpanel" aria-labelledby="panelTabSettings" data-view="settings" hidden>

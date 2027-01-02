@@ -77,32 +77,88 @@
 }
 .panel-chat { overflow: hidden; }
 
-/* Terminal view: VS Code-like dark bottom panel. */
+/* Terminal view: VS Code/Cursor-like dark panel with content on the left and
+   the terminal list on the right. */
 .panel-terminal {
   overflow: hidden;
   background: #1e1e1e;
   color: #cccccc;
   min-height: 260px;
 }
-.terminal-tabs-bar {
+.terminal-layout {
   display: flex;
-  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.terminal-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #1e1e1e;
+}
+.terminal-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 200px;
+  min-width: 0;
+  min-height: 0;
+  background: #252526;
+  border-left: 1px solid #1e1e1e;
+  color: #cccccc;
+}
+.terminal-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex: none;
   min-height: 32px;
-  background: #252526;
+  padding: 0 6px 0 10px;
   border-bottom: 1px solid #1e1e1e;
-  overflow-x: auto;
+  color: #9d9d9d;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-.terminal-tabs-bar:empty { display: none; }
+.terminal-new-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #cccccc;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.terminal-new-btn:hover:not(:disabled) { background: #37373d; color: #ffffff; }
+.terminal-new-btn:disabled { opacity: 0.45; cursor: default; }
+.terminal-tabs-bar {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 1px;
+  padding: 4px 0;
+  background: #252526;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .terminal-tab {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 6px 0 10px;
-  height: 32px;
+  flex: none;
+  width: 100%;
+  min-height: 26px;
+  padding: 0 4px 0 8px;
   border: 0;
-  border-top: 1px solid transparent;
-  border-right: 1px solid #1e1e1e;
+  border-left: 2px solid transparent;
   border-radius: 0;
   background: transparent;
   color: #9d9d9d;
@@ -111,9 +167,9 @@
 }
 .terminal-tab:hover { background: #2a2d2e; color: #e7e7e7; }
 .terminal-tab.active {
-  background: #1e1e1e;
+  background: #37373d;
   color: #ffffff;
-  border-top-color: var(--accent);
+  border-left-color: var(--accent);
 }
 .terminal-tab .term-status-dot {
   flex: none;
@@ -124,19 +180,22 @@
 }
 .terminal-tab.exited .term-status-dot { background: #8b949e; }
 .terminal-tab .term-label {
-  display: inline-flex;
-  align-items: center;
-  height: 100%;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
+  line-height: 26px;
+  text-align: left;
   cursor: pointer;
-  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .terminal-tab .term-close {
   flex: none;
@@ -151,11 +210,23 @@
   color: #9d9d9d;
   font-size: 14px;
   line-height: 1;
+  opacity: 0.7;
 }
+.terminal-tab:hover .term-close,
+.terminal-tab.active .term-close { opacity: 1; }
 .terminal-tab .term-close:hover { background: #3c3c3c; color: #ffffff; }
+.terminal-sidebar-hint {
+  flex: none;
+  padding: 6px 10px 8px;
+  border-top: 1px solid #1e1e1e;
+  color: #8b949e;
+  font-size: 10px;
+  line-height: 1.35;
+}
 .terminal-stage {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   background: #1e1e1e;
   overflow: hidden;
