@@ -41,7 +41,10 @@ const messageText = (msgEl, reveal = false) => {
     el.replaceWith(document.createTextNode(
       reveal ? (secretCache.has(name) ? secretCache.get(name) : `{{secret:${name}}}`) : "hidden"));
   });
-  return clone.textContent.trim();
+  // Markdown blocks: keep line breaks in the copied / spoken text.
+  clone.querySelectorAll("br").forEach((el) => el.replaceWith(document.createTextNode("\n")));
+  clone.querySelectorAll("p, li, pre, blockquote, h3, h4, h5, h6, tr").forEach((el) => el.append(document.createTextNode("\n")));
+  return clone.textContent.replace(/\n{3,}/g, "\n\n").trim();
 };
 const hasMissingSecret = (msgEl) =>
   Array.from(msgEl.querySelectorAll(".secret[data-secret]")).some((el) => !secretCache.has(el.dataset.secret));
