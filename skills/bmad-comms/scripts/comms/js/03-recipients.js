@@ -95,3 +95,37 @@ const selectedToPayload = () => {
   return values;
 };
 
+
+// Cmd/Ctrl+Shift+ArrowRight / ArrowLeft cycles the recipient one at a time
+// (all agents, then each participant, wrapping) as a single selection, so the
+// recipient can be changed without opening the dropdown.
+const cycleRecipient = (step) => {
+  const options = Array.from(toSelect.options);
+  if (!options.length) return;
+  const selected = selectedToValues();
+  const roleIndices = selected
+    .filter((value) => value !== "all")
+    .map((value) => options.findIndex((option) => option.value === value))
+    .filter((index) => index >= 0);
+  let index;
+  if (selected.includes("all") || !roleIndices.length) {
+    index = options.findIndex((option) => option.value === "all");
+  } else {
+    index = step > 0 ? Math.max(...roleIndices) : Math.min(...roleIndices);
+  }
+  if (index < 0) index = 0;
+  const next = options[(index + step + options.length) % options.length];
+  if (next) setToSelection([next.value]);
+};
+
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || !ev.shiftKey) return;
+  if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+  const target = ev.target;
+  if (
+    target && target !== input && target.closest &&
+    target.closest("input, textarea, select, [contenteditable='true'], .panel-terminal")
+  ) return;
+  ev.preventDefault();
+  cycleRecipient(ev.key === "ArrowRight" ? 1 : -1);
+});

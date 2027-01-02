@@ -14,7 +14,8 @@
   </button>
   <div id="agents"></div>
   <div class="hint sidebar-hint">Click a participant to filter chat; click empty space to clear. Turn on Messages to me to see only what is sent to you. Drag cards to reorder. Right-click a card to kick (disconnect) or clear (remove card and messages). Dot: green = listening, amber = working (with what it's doing, if the agent said), grey = offline.</div>
-  <div class="sidebar-bottom">
+  <div class="sidebar-bottom" id="sidebarBottom">
+  <div class="sidebar-bottom-handle" id="sidebarBottomHandle" role="separator" aria-orientation="horizontal" aria-label="Resize sidebar panels" title="Drag to resize" hidden></div>
   <section class="machine" id="machine" aria-label="This computer" hidden>
     <h2><button type="button" class="machine-toggle" id="machineToggle" aria-expanded="false" aria-controls="machineBody"><span class="machine-chevron" aria-hidden="true"></span>This computer</button></h2>
     <div class="machine-body" id="machineBody" hidden>
