@@ -122,6 +122,7 @@ Any agent may spawn, kick or clear an agent when the user or the orchestrator as
 
 ## Rules
 
+- **Message the human in Markdown.** Every message to `user` (and any long report to the team) must use Markdown — short paragraphs, `-` bullet lists, **bold** for the key point, `inline code` / fenced code blocks — so it is easy for a human to read. The chat card renders Markdown and escapes raw HTML.
 - Never hand-edit `state.json` or `log.jsonl`; write only through `bridge.py` or the chat page.
 - No secrets (passwords, tokens, connection strings) in messages, details, logs or screenshots. To give the owner a login or key, save it with `printf %s '<value>' | bridge.py secret set <name>` and write `{{secret:<name>}}` in the message: the page shows stars and the message's Copy button copies the real value.
 - Never test against production; default to stage or dev.
