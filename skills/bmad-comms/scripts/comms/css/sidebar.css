@@ -37,8 +37,44 @@ aside h2 {
   padding: 2px 8px;
   cursor: pointer;
 }
-.sidebar-hint { margin: 8px 4px 0; }
-.to-me-toggle {
+.sidebar-title { display: flex; align-items: center; gap: 6px; min-width: 0; position: relative; }
+.sidebar-help {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.sidebar-help:hover,
+.sidebar-help:focus-visible,
+.sidebar-help[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
+.sidebar-help:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Help tip anchored under the Participants heading (replaces the old hint paragraph). */
+.sidebar-head { position: relative; }
+.sidebar-help-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  white-space: normal;
+}.to-me-toggle {
   display: flex;
   align-items: center;
   gap: 8px;

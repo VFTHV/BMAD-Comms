@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Participants hint moved into a "?" help tooltip
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #445; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/partials/sidebar.html`, `scripts/comms/css/sidebar.css`, `scripts/comms/js/05b-sidebar-help.js` (new), `scripts/comms/index.html`, `CHANGELOG.md`
+- **Title:** Remove the long hint under the participants list; add a small "?" button beside the Participants heading whose tooltip shows it
+- **Body:** The `.sidebar-hint` paragraph (filter, Messages to me, drag to reorder, right-click kick/clear, dot legend) is gone. A round 18px `?` button (`#sidebarHelp`, `aria-expanded`, `aria-controls="sidebarHelpTip"`) sits right of the Participants heading; a popover tip (`#sidebarHelpTip`, overlaid under the heading) shows the same help text. `05b-sidebar-help.js` shows it on hover/focus, pins it on click (click again, click outside or Esc closes), and hides on leave/blur when not pinned. Guards writes to `hidden`/`aria-expanded` so the MutationObserver in `15d` never loops.
+
 ## 2027-01-02 — Terminal tab squashes in short panels; prompt stays visible
 
 - **Date:** 2027-01-02
