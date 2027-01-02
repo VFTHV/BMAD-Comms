@@ -16,6 +16,20 @@
   outline-offset: -4px;
 }
 .composer-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* Footer row: Send stays on the left; Attach and the recording card sit on
+   the right. The "Sent as from: user…" hint is the Send tooltip. */
+.composer-footer .error { flex: 1; min-width: 0; }
+.composer-footer .attach-button {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border-color: var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+}
+.composer-footer .attach-button:hover { color: var(--accent); border-color: var(--accent); }
+.composer-footer .record-card { padding: 2px 6px; }
 .composer label { font-size: 12px; color: var(--muted); }
 select, textarea, button {
   font: inherit;
