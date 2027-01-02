@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Electron desktop app and `hub.py ensure`
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #323)
+- **Files:** `desktop/` (new: `main.js`, `package.json`, `package-lock.json`, `extend-info.plist`, `README.md`), `scripts/hub.py`, `README.md`, `.gitignore`, `references/maintaining.md`, `CHANGELOG.md`
+- **Title:** Optional Electron desktop window on the hub; `hub.py ensure` starts/reuses the hub
+- **Body:** `desktop/` is a thin Electron shell over the existing hub page (`http://127.0.0.1:8764/`): it checks `/hub/health` and, when the hub is down, runs the new `hub.py ensure --port 8764` subcommand (which calls `setup_comms.ensure_hub`, so pid/port/hash and the Tailscale remote setting stay correct), then loads the hub. The browser at the same URL keeps working; the hub is detached and survives closing the app. Microphone/audio (video refused) and clipboard permissions are granted to local pages only; `extend-info.plist` adds `NSMicrophoneUsageDescription`. External links open in the default browser; local links and attachments open in Electron windows. `npm run package` builds an asar `BMAD Comms.app` with `@electron/packager` and ad-hoc signs it with `codesign --force --deep --sign -` (needed on Apple Silicon after `extend-info.plist` is merged); installed to `~/Applications/BMAD Comms.app` on this Mac. `desktop/node_modules` and `desktop/dist` are gitignored; the app is not part of the skill install.
+
 ## 2027-01-02 — More attachment types (images, PDF, text) and Type hotkey everywhere
 
 - **Date:** 2027-01-02

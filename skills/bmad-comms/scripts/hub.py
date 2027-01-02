@@ -10,6 +10,7 @@ stay on 127.0.0.1. setup_comms.py starts the hub and reuses it.
 
     python3 hub.py serve [--port 8764] [--also-host <tailscale ip>]
     python3 hub.py chats          # print the chat list
+    python3 hub.py ensure [--port 8764]   # reuse or start the hub (used by setup and the desktop app)
 
 Routes:
     GET  /                      the hub page (list of chats)
@@ -676,6 +677,17 @@ def cmd_chats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ensure(args: argparse.Namespace) -> int:
+    """Reuse the running hub or start it, like setup_comms does."""
+    try:
+        port, reused = sc.ensure_hub(SCRIPTS_DIR, args.port)
+    except Exception as exc:  # noqa: BLE001  report cleanly to the caller
+        print(f"hub ensure failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"hub_port={port} reused={int(reused)}")
+    return 0
+
+
 def code_hash() -> str:
     """Changes when the hub's code or page changes, so setup restarts it."""
     digest = hashlib.sha256()
@@ -699,6 +711,9 @@ def build_parser() -> argparse.ArgumentParser:
     chats = sub.add_parser("chats", help="Print the chat list as JSON")
     chats.add_argument("--root", action="append")
     chats.set_defaults(func=cmd_chats)
+    ensure = sub.add_parser("ensure", help="Reuse the running hub or start it (as setup_comms does)")
+    ensure.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ensure.set_defaults(func=cmd_ensure)
     return parser
 
 

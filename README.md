@@ -138,6 +138,13 @@ Open the same chat on your phone over your private Tailscale network. Read along
 </p>
 <p align="center">The chat · Switch chats from the name in the top bar</p>
 
+## Desktop app (optional)
+
+A small Electron shell in `desktop/` opens the same hub (`http://127.0.0.1:8764/`)
+in its own window, so you can close the browser tab; the hub and chat servers
+are still the Python ones and the browser keeps working too. See
+`desktop/README.md` for the build steps.
+
 ## What you need
 
 - Node.js, to run the install command.
@@ -169,6 +176,8 @@ The installable skill is `skills/bmad-comms/`:
 - `commands/bmad-comms.md` — global slash-command definition (a short pointer to `SKILL.md`)
 - `references/` — read only when needed: `managing-agents.md`, `maintaining.md`, `remote-access.md`, and the `PROTOCOL.md` and `TESTER_PROMPT.md` templates
 - `scripts/` — `bridge.py`, `setup_comms.py`, `sync_commands.py`, `build_comms.py`, `hub.py` (one page for every chat), and `comms/` (chat UI source: `index.html`, `partials/`, `css/`, `js/`; built into one `comms.html` in each bridge dir; the hub page in `comms/hub/`)
+
+`desktop/` is an optional Electron shell around the hub page (`main.js`, `package.json`, `extend-info.plist`); it is not part of the installable skill.
 
 The landing page lives in `site/`, a small React + Vite app with its own `package.json`. The skills installer copies only `skills/bmad-comms/`, so `site/` never reaches an install; never put a file named `SKILL.md` in it.
 
