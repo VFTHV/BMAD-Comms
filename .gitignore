@@ -4,3 +4,7 @@ __pycache__/
 *.pyo
 .venv/
 venv/
+
+# desktop app build
+node_modules/
+desktop/dist/

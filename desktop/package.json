@@ -1,0 +1,16 @@
+{
+  "name": "bmad-comms-desktop",
+  "productName": "BMAD Comms",
+  "version": "1.0.0",
+  "description": "Desktop window for the bmad-comms chat hub (http://127.0.0.1:8764)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . \"BMAD Comms\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar --app-bundle-id=local.bmad-comms --app-category-type=public.app-category.developer-tools --extend-info extend-info.plist && codesign --force --deep --sign - \"dist/BMAD Comms-darwin-arm64/BMAD Comms.app\""
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.4.4",
+    "electron": "^33.4.11"
+  }
+}
