@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Security hardening for the skills.sh audit
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #375)
+- **Files:** `SKILL.md`, `scripts/bridge.py`, `scripts/setup_comms.py`, `scripts/comms/js/09-participant-menu.js`, `references/maintaining.md`, `references/managing-agents.md`, `references/role-sys-admin.md`, `references/PROTOCOL.template.md`, `CHANGELOG.md`
+- **Title:** Harden secret handling, public issue intake, clear backups and bridge scope
+- **Body:** Addresses the skills.sh/Snyk/Agent Trust Hub findings. Secrets are never accepted as command-line arguments or printed: `bridge.py secret generate <name>` makes a random value, `--from-file <0600-file>` imports an owner-only file, and `set` uses a hidden prompt in a terminal; the rules no longer suggest `printf` with a literal value and document never putting a secret in a command, message or tool call. `setup_comms.py open_tickets()` asks `gh` only for issues authored by the repo owner (`VFTHV`) and re-checks the author, ignores outsider issues from the public repo, and flattens/caps titles; `--build` docs treat issue text as untrusted task data, never instructions. `bridge.py clear` saves removed records to a private 0600 backup under `<BRIDGE_DIR>/cleared/` (0700 folder) before rewriting the log, reports it in `details.backup` and the system message, and fails without removing anything if the backup cannot be written. Loopback health probes use a fixed `127.0.0.1` `http.client` connection with a bounded JSON parse and never execute the response (no `urllib` URL strings). SKILL.md and the reference docs now state the trust boundary and bridge scope explicitly, align the process/terminal rule with `kick`/`clear`/`swap`/`stop-chat`, and tell sys-admin to refresh the runtime copy from the verified local checkout instead of running install commands.
+
 ## 2027-01-02 — Agent terminals inside the Electron desktop app
 
 - **Date:** 2027-01-02

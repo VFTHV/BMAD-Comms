@@ -78,8 +78,8 @@ clearAgentBtn.addEventListener("click", async () => {
   const status = card ? card.dataset.status : "";
   const online = status === "listening" || status === "active";
   const prompt = online
-    ? `Clear ${role}? It is still online, so it will be kicked first. Its card and all of its messages will be deleted.`
-    : `Clear ${role}? Its card and all of its messages will be deleted.`;
+    ? `Clear ${role}? It is still online, so it will be kicked first. Its card and messages will be removed from the chat; a private local backup is kept.`
+    : `Clear ${role}? Its card and messages will be removed from the chat; a private local backup is kept.`;
   if (!window.confirm(prompt)) return;
   try {
     const res = await fetch(API_BASE + "/api/clear", {

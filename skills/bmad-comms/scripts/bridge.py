@@ -28,6 +28,7 @@ import shlex
 import shutil
 import signal
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -682,14 +683,34 @@ def record_message(
     return record
 
 
+CLEARED_DIR = os.path.join(BASE_DIR, "cleared")
+
+
+def _write_cleared_backup(pid: str, records: list[dict]) -> str:
+    """Keep cleared log records in a private 0600 file so clear is reversible."""
+    os.makedirs(CLEARED_DIR, mode=0o700, exist_ok=True)
+    os.chmod(CLEARED_DIR, 0o700)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    path = os.path.join(CLEARED_DIR, f"{pid}-{stamp}-{secrets.token_hex(3)}.jsonl")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        for rec in records:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    return path
+
+
 def clear_participant(sender: str, participant: str) -> dict:
-    """Remove a participant from the roster and delete its messages (BC-048).
+    """Remove a participant from the roster and archive its messages (BC-048).
 
     Unlike kick (disconnect only; card and messages stay), clear removes the
     participant's sidebar entry and every log record it sent, plus kick or
-    disconnect records aimed at exactly that id. A participant that is still
-    online is kicked first so its listener stops. Appends one silent `clear`
-    record so open chat pages drop the removed messages.
+    disconnect records aimed at exactly that id, after saving them to a
+    private 0600 file under <bridge>/cleared/ so the action is reversible.
+    A participant that is still online is kicked first so its listener stops.
+    Appends one silent `clear` record so open chat pages drop the removed
+    messages.
     """
     if sender not in KICK_SENDERS:
         raise ValueError("only orchestrator, sys-admin, or user can clear a participant")
@@ -730,9 +751,24 @@ def clear_participant(sender: str, participant: str) -> dict:
                 return True
             return rec.get("status") in KICK_STATUSES and recipient_list(rec.get("to")) == [pid]
 
-        removed = [int(r.get("seq", 0) or 0) for r in entries if removable(r)]
+        removed_records = [
+            {k: v for k, v in r.items() if k != "_keep"} for r in entries if removable(r)
+        ]
+        removed = [int(r.get("seq", 0) or 0) for r in removed_records]
+        backup_rel = ""
+        if removed_records:
+            try:
+                backup = _write_cleared_backup(pid, removed_records)
+            except OSError as exc:
+                raise ValueError(
+                    f"could not back up messages before clear; nothing was removed: {exc}"
+                ) from exc
+            backup_rel = os.path.relpath(backup, BASE_DIR)
         kept = [{k: v for k, v in r.items() if k != "_keep"} for r in entries if not removable(r)]
         seq = int(state.get("seq", 0)) + 1
+        message = f"Cleared {name} ({pid}): removed {len(removed)} messages."
+        if backup_rel:
+            message += f" Backup: {backup_rel}."
         record = {
             "seq": seq,
             "session": state.get("session"),
@@ -742,8 +778,13 @@ def clear_participant(sender: str, participant: str) -> dict:
             "module": None,
             "action": None,
             "reply_to": None,
-            "message": f"Cleared {name} ({pid}): removed {len(removed)} messages.",
-            "details": {"participant": pid, "removed_seqs": removed, "kicked_first": kicked_first},
+            "message": message,
+            "details": {
+                "participant": pid,
+                "removed_seqs": removed,
+                "kicked_first": kicked_first,
+                "backup": backup_rel or None,
+            },
             "timestamp": now_iso(),
         }
         kept.append(record)
@@ -1928,7 +1969,9 @@ def close_agent_tabs(participants, delay: int = 15) -> list[str]:
 
     BC-055 closed only tabs that `spawn` opened; BC-060 also closes tabs of
     agents the owner started by hand, because `join` records the iTerm session
-    of any Claude Code or Cursor CLI agent. A detached worker
+    of any Claude Code or Cursor CLI agent. Only participants explicitly passed
+    by kick/clear/swap are touched, and only their recorded session/terminal id
+    is used; no arbitrary terminal is ever addressed. A detached worker
     (`bridge.py close-tabs`) waits `delay` seconds so the agent can `leave`,
     presses Esc (which stops a running turn and declines, never approves, an
     open prompt), quits the agent (`/exit` for Claude, Ctrl+D twice for
@@ -3177,8 +3220,35 @@ def write_secrets(data: dict) -> None:
     os.chmod(SECRETS_FILE, 0o600)
 
 
+def _read_secret_file(path: str) -> str:
+    """Read a secret from an owner-only regular file, never echoing its value."""
+    try:
+        real = os.path.realpath(os.path.expanduser(path))
+        info = os.stat(real)
+    except OSError as exc:
+        raise ValueError(f"cannot read secret file: {exc}") from exc
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("secret file must be a regular file")
+    if info.st_mode & 0o077:
+        raise ValueError("secret file must be readable only by you (chmod 600)")
+    if info.st_size > MAX_SECRET_CHARS + 2:
+        raise ValueError(f"the value is longer than {MAX_SECRET_CHARS} characters")
+    try:
+        with open(real, encoding="utf-8") as fh:
+            return fh.read(MAX_SECRET_CHARS + 1)
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot read secret file: {exc}") from exc
+
+
 def cmd_secret(args: argparse.Namespace) -> int:
-    """Save a value for the owner without putting it in the chat (#105)."""
+    """Save a value for the owner without putting it in the chat (#105).
+
+    Values are never accepted as a command-line argument and are never printed.
+    Use `generate` to let the bridge create a random password, `--from-file`
+    for an existing owner-only file, or run `set` in a terminal for a hidden
+    prompt. Piping stdin still works for scripts that produce the value without
+    showing it in the command text.
+    """
     try:
         if args.action == "list":
             for name in sorted(read_secrets()):
@@ -3196,15 +3266,21 @@ def cmd_secret(args: argparse.Namespace) -> int:
                 write_secrets(data)
             print(f"removed={name}")
             return 0
-        # set: the value comes from stdin so it never shows in a process list.
-        if sys.stdin.isatty():
+        if args.action == "generate":
+            value = secrets.token_urlsafe(24)
+        elif args.from_file:
+            value = _read_secret_file(args.from_file)
+        elif sys.stdin.isatty():
             import getpass
             value = getpass.getpass(f"Value for {name} (hidden): ")
         else:
-            value = sys.stdin.read()
+            value = sys.stdin.read(MAX_SECRET_CHARS + 2)
         value = value.rstrip("\r\n")
         if not value:
-            raise ValueError("no value on stdin, e.g.: printf %s 'the value' | bridge.py secret set " + name)
+            raise ValueError(
+                "no value provided; run `bridge.py secret set <name>` in a terminal for a hidden prompt, "
+                "use `--from-file <0600-file>`, or use `bridge.py secret generate <name>`"
+            )
         if len(value) > MAX_SECRET_CHARS:
             raise ValueError(f"the value is longer than {MAX_SECRET_CHARS} characters")
         with BridgeLock():
@@ -5155,7 +5231,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_clear = sub.add_parser(
         "clear",
-        help="Remove a participant from the sidebar and delete its messages",
+        help="Remove a participant from the sidebar and archive its messages",
     )
     p_clear.add_argument("participant", help="Exact participant id, e.g. fixer or fixer-3.2")
     p_clear.add_argument("--owner", action="store_true", help=OWNER_FLAG_HELP)
@@ -5246,8 +5322,11 @@ def build_parser() -> argparse.ArgumentParser:
         "secret",
         help="Save a login or key for the owner without putting it in the chat: write {{secret:<name>}} in the message",
     )
-    p_secret.add_argument("action", choices=("set", "list", "rm"))
-    p_secret.add_argument("name", nargs="?", default=None, help="Letters, digits, . - _ (set reads the value from stdin)")
+    p_secret.add_argument("action", choices=("set", "generate", "list", "rm"))
+    p_secret.add_argument("name", nargs="?", default=None,
+                          help="Letters, digits, . - _ (set reads from a hidden prompt, --from-file, or stdin; generate makes a random value)")
+    p_secret.add_argument("--from-file", dest="from_file", default=None, metavar="PATH",
+                          help="set: read the value from an owner-only file (mode 0600); the value is never printed")
     p_secret.set_defaults(func=cmd_secret)
 
     p_wt = sub.add_parser(

@@ -9,7 +9,7 @@ Maintain the skill and scripts, the chat page, local bridge servers, command lin
 2. Open a branch, commit the change there, and push the branch.
 3. Merge the branch into `main` and push `main` — pushing `main` is production.
 4. Close the issue (the merge's `Closes #N` does it; otherwise close it).
-5. Reinstall locally (see Install in `references/maintaining.md`) and rerun `setup_comms.py` for every live bridge to rebuild `bridge.py` and the chat UI.
+5. Refresh the local runtime copy from the verified checkout (see Install in `references/maintaining.md`) and rerun `setup_comms.py` for every live bridge to rebuild `bridge.py` and the chat UI.
 
 ## Machine health (#120)
 
