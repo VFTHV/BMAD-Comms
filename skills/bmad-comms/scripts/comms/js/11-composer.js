@@ -65,7 +65,7 @@ document.addEventListener("keydown", (ev) => {
   const target = ev.target;
   if (
     target && target !== input && target.closest &&
-    target.closest("input, textarea, select, [contenteditable='true']")
+    target.closest("input, textarea, select, [contenteditable='true'], .panel-terminal")
   ) return;
   ev.preventDefault();
   const current = statusSelect.value;

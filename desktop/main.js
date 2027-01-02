@@ -11,6 +11,11 @@
 // starts it with `hub.py ensure` (the same ensure_hub path setup_comms uses,
 // so the hub's pid/port files, code hash and Tailscale remote setting stay
 // consistent).
+//
+// The app also hosts agent terminals (xterm.js + node-pty; see
+// terminal-host.js). bridge.py spawns into them when the chat's terminal
+// target says so; closing the window or quitting the app closes every
+// terminal.
 
 const { app, BrowserWindow, Menu, session, shell, systemPreferences } = require("electron");
 const { spawn } = require("node:child_process");
@@ -18,6 +23,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const terminalHost = require("./terminal-host");
 
 const HUB_PORT = Number(process.env.BMAD_COMMS_HUB_PORT) || 8764;
 const HUB_ORIGIN = `http://127.0.0.1:${HUB_PORT}`;
@@ -264,6 +270,7 @@ function createWindow(url = HUB_URL) {
     minHeight: 560,
     title: APP_NAME,
     webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -320,6 +327,11 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     configurePermissions();
     buildMenu();
+    try {
+      await terminalHost.startTerminalHost({ rootDir: app.getAppPath() });
+    } catch (err) {
+      console.error("terminal host failed to start:", err);
+    }
     let url = HUB_URL;
     try {
       await ensureHub();
@@ -327,12 +339,24 @@ if (!gotLock) {
       url = errorPageUrl(err?.message || String(err));
     }
     mainWindow = createWindow(url);
-    app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(HUB_URL);
+    app.on("activate", async () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        try {
+          await terminalHost.startTerminalHost({ rootDir: app.getAppPath() });
+        } catch (err) {
+          console.error("terminal host failed to start:", err);
+        }
+        mainWindow = createWindow(HUB_URL);
+      }
     });
   });
 
+  app.on("before-quit", () => {
+    terminalHost.stopTerminalHost();
+  });
+
   app.on("window-all-closed", () => {
+    terminalHost.stopTerminalHost();
     if (process.platform !== "darwin") app.quit();
   });
 }

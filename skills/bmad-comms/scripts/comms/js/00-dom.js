@@ -45,6 +45,7 @@ const stopRecordBtn = $("stopRecordBtn");
 const cancelRecordBtn = $("cancelRecordBtn");
 const sidebarHandle = $("sidebarHandle");
 const composerHandle = $("composerHandle");
+const bottomPanel = $("bottomPanel");
 const chatSection = document.querySelector("section.chat");
 const connDot = $("connDot");
 const connLabel = $("connLabel");

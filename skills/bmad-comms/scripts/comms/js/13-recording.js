@@ -87,10 +87,7 @@ const playCue = (kind) => {
 };
 
 const setSettingsOpen = (open) => {
-  settingsPanel.hidden = !open;
-  if (open) loadTranscripts();
-  settingsButton.classList.toggle("filled", open);
-  settingsButton.setAttribute("aria-expanded", open ? "true" : "false");
+  setBottomPanel(open ? "settings" : "chat");
 };
 
 const hotkeyMatches = (ev, spec) => {
@@ -335,7 +332,7 @@ pauseRecordBtn.addEventListener("click", () => {
 stopRecordBtn.addEventListener("click", () => finishRecording());
 cancelRecordBtn.addEventListener("click", () => cancelRecording());
 settingsButton.addEventListener("click", () => {
-  setSettingsOpen(settingsPanel.hidden);
+  setBottomPanel(activePanel === "settings" ? "chat" : "settings");
 });
 // BC-052: the paste/copy checkboxes apply and save the moment they change.
 // Before, they only took effect after "Save settings", so unticking
@@ -408,6 +405,7 @@ $("saveSettingsBtn").addEventListener("click", async () => {
 });
 
 document.addEventListener("keydown", (ev) => {
+  if (ev.target && ev.target.closest && ev.target.closest(".panel-terminal")) return;
   if (ev.key === "Escape" && (recordState === "recording" || recordState === "paused")) {
     ev.preventDefault();
     cancelRecording();

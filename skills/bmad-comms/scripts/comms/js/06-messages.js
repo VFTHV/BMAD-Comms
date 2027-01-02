@@ -175,7 +175,6 @@ const attachmentsHtml = (entry) => {
     if (isPreviewableImage(mime)) {
       return `<a class="attachment att-open attachment-img" href="${esc(url)}" data-full="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(name)}">
         <img src="${esc(url)}" alt="${esc(name)}" loading="lazy">
-        <span>${esc(name)}</span>
       </a>`;
     }
     const kind = attachmentKind(mime);

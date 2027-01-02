@@ -25,13 +25,13 @@ const bindDrag = (handle, axis) => {
     handle.setPointerCapture(ev.pointerId);
     const start = axis === "x" ? ev.clientX : ev.clientY;
     const startSidebar = document.getElementById("sidebar").getBoundingClientRect().width;
-    const startComposer = composer.getBoundingClientRect().height;
+    const startPanel = (bottomPanel || composer).getBoundingClientRect().height;
     const onMove = (moveEv) => {
       if (axis === "x") {
         const next = clamp(startSidebar + (moveEv.clientX - start), 160, Math.min(480, window.innerWidth * 0.5));
         document.documentElement.style.setProperty("--sidebar-width", `${next}px`);
       } else {
-        const next = clamp(startComposer - (moveEv.clientY - start), 140, Math.min(window.innerHeight * 0.6, 520));
+        const next = clamp(startPanel - (moveEv.clientY - start), 140, Math.min(window.innerHeight * 0.7, 720));
         document.documentElement.style.setProperty("--composer-height", `${next}px`);
       }
       if (toPopoverOpen) placeToPopover();
@@ -44,7 +44,7 @@ const bindDrag = (handle, axis) => {
         if (axis === "x") {
           localStorage.setItem(layoutKey("sidebar"), String(Math.round(document.getElementById("sidebar").getBoundingClientRect().width)));
         } else {
-          localStorage.setItem(layoutKey("composer"), String(Math.round(composer.getBoundingClientRect().height)));
+          localStorage.setItem(layoutKey("composer"), String(Math.round((bottomPanel || composer).getBoundingClientRect().height)));
         }
       } catch {}
     };

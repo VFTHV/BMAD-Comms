@@ -1224,6 +1224,10 @@ def cmd_clean(args: argparse.Namespace) -> int:
 # --- BC-050: swap heads (spawn a fresh agent in a new terminal) -------------
 
 TERMINAL_APPS = ("terminal", "iterm")
+# Where `spawn` opens agent terminals: auto, electron (desktop app), iterm, terminal.
+SPAWN_TERMINAL_CHOICES = ("auto", "electron") + TERMINAL_APPS
+# The chat's Terminals setting: auto = desktop app if running, else iTerm/Terminal.
+TERMINAL_TARGETS = ("auto", "electron", "iterm")
 AGENT_CLIS = ("claude", "cursor")  # BC-059: Claude Code or the Cursor CLI agent
 # BC-063: `--cli auto` picks by kind: testers run in Cursor, developers in
 # Claude Code, and every other kind goes to whichever CLI runs fewer agents in
@@ -1261,6 +1265,12 @@ ITERM_WINDOW_MODES = ("chat", "new")
 ITERM_WINDOW_FILE = os.path.join(BASE_DIR, ".iterm_window")
 # BC-055: participant id -> iTerm session unique id, for agents started by spawn.
 ITERM_SESSIONS_FILE = os.path.join(BASE_DIR, ".iterm_sessions.json")
+# Chat's terminal target setting (auto / electron / iterm), written by the chat page.
+TERMINAL_TARGET_FILE = os.path.join(BASE_DIR, ".terminal.json")
+# Desktop app terminal host: {"port", "token", "pid"} while the app is running.
+TERMINAL_HOST_FILE = os.path.join(os.path.expanduser("~/.bmad-comms"), "terminal_host.json")
+# participant id -> {"terminal": desktop app terminal id, "cli": claude|cursor}.
+ELECTRON_TERMINALS_FILE = os.path.join(BASE_DIR, ".electron_terminals.json")
 
 
 def default_terminal() -> str:
@@ -1271,6 +1281,120 @@ def current_iterm_session() -> str:
     """The unique id of the iTerm session this process runs in, or ''."""
     value = os.environ.get("ITERM_SESSION_ID", "").strip()
     return value.split(":", 1)[1] if ":" in value else value
+
+
+def read_terminal_target() -> str:
+    try:
+        with open(TERMINAL_TARGET_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return "auto"
+    target = data.get("target") if isinstance(data, dict) else None
+    return target if target in TERMINAL_TARGETS else "auto"
+
+
+def write_terminal_target(target: str) -> str:
+    if target not in TERMINAL_TARGETS:
+        raise ValueError(f"terminal target must be one of {', '.join(TERMINAL_TARGETS)}")
+    tmp = f"{TERMINAL_TARGET_FILE}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"target": target}, fh)
+        fh.write("\n")
+    os.replace(tmp, TERMINAL_TARGET_FILE)
+    return target
+
+
+def electron_host() -> dict | None:
+    try:
+        with open(TERMINAL_HOST_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    port, token = data.get("port"), data.get("token")
+    if not isinstance(port, int) or not port or not isinstance(token, str) or not token:
+        return None
+    return {"port": port, "token": token}
+
+
+def electron_request(method: str, path: str, payload: dict | None = None, timeout: float = 5.0) -> dict | None:
+    """Call the desktop app's terminal host. Returns the JSON reply or None."""
+    info = electron_host()
+    if not info:
+        return None
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"X-Bmad-Token": info["token"]}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = Request(f"http://127.0.0.1:{info['port']}{path}", data=body, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except (OSError, HTTPError, URLError, ValueError):
+        return None
+
+
+def electron_available() -> bool:
+    return bool((electron_request("GET", "/health", timeout=0.6) or {}).get("ok"))
+
+
+def terminal_target_status() -> dict:
+    return {"target": read_terminal_target(), "electron": electron_available()}
+
+
+def create_desktop_shell() -> dict:
+    """Open a plain login shell terminal in the desktop app's Terminal tab."""
+    if not electron_available():
+        raise ValueError("the BMAD Comms desktop app is not running; open the app to start a terminal")
+    workspace = bridge_workspace() or os.getcwd()
+    if not os.path.isdir(workspace):
+        workspace = os.path.expanduser("~")
+    folder = spawn_dir()
+    os.makedirs(folder, exist_ok=True)
+    os.chmod(folder, 0o700)
+    script_path = os.path.join(folder, "shell.sh")
+    fd = os.open(script_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("#!/bin/bash\nexec \"${SHELL:-/bin/zsh}\" -il\n")
+    shell_name = os.path.basename(os.environ.get("SHELL") or "/bin/zsh")
+    folder_name = os.path.basename(workspace.rstrip(os.sep)) or workspace
+    title = f"{shell_name} {folder_name}"
+    meta = electron_request("POST", "/spawn", {
+        "script_path": script_path,
+        "cwd": workspace,
+        "title": title,
+        "participant": "",
+        "kind": "shell",
+        "cli": "",
+    }, timeout=10.0)
+    if not isinstance(meta, dict) or not isinstance(meta.get("id"), str):
+        raise ValueError("the BMAD Comms desktop app did not accept the terminal; is it still running?")
+    return {"id": meta["id"], "title": meta.get("title") or title}
+
+
+def resolve_terminal(requested: str | None, explicit: bool = False) -> str:
+    """Resolve where spawn opens its terminal: electron, iterm or terminal."""
+    req = requested or "auto"
+    if req == "auto":
+        pref = read_terminal_target()
+        req = pref if pref in ("electron", "iterm") else "auto"
+    if req == "auto":
+        return "electron" if electron_available() else default_terminal()
+    if req == "electron":
+        if electron_available():
+            return "electron"
+        if explicit:
+            raise ValueError(
+                "the BMAD Comms desktop app is not running (its terminal host is not reachable); "
+                "open the app, or use --terminal iterm/terminal"
+            )
+        return default_terminal()
+    if req == "iterm":
+        return "iterm" if os.path.isdir("/Applications/iTerm.app") else "terminal"
+    if req == "terminal":
+        return "terminal"
+    raise ValueError(f"--terminal must be one of {', '.join(SPAWN_TERMINAL_CHOICES)}")
 
 
 def current_agent_cli() -> str | None:
@@ -1470,6 +1594,33 @@ def claude_spawn_settings(workspace: str) -> str:
     return json.dumps(data)
 
 
+def claude_spawn_command() -> list[str]:
+    """Return the command prefix used to start a Claude agent.
+
+    An optional `.claude-bin` file in the bridge directory overrides PATH, so a
+    workspace can point spawns at a wrapper (for example `claude-eog --onprem`).
+    """
+    override = os.path.join(BASE_DIR, ".claude-bin")
+    raw = ""
+    try:
+        with open(override, encoding="utf-8") as f:
+            raw = f.read().strip()
+    except OSError:
+        pass
+    if raw:
+        parts = shlex.split(raw)
+        if parts:
+            exe = parts[0]
+            resolved = exe if os.path.isabs(exe) else shutil.which(exe)
+            if resolved and os.access(resolved, os.X_OK):
+                return [resolved] + parts[1:]
+            raise ValueError(f"{override} points to a missing or non-executable binary: {exe}")
+    binary = shutil.which("claude")
+    if not binary:
+        raise ValueError("the claude CLI is not on PATH")
+    return [binary]
+
+
 def build_spawn(
     kind: str,
     participant: str,
@@ -1491,16 +1642,14 @@ def build_spawn(
     """
     kind = validate_role(kind, allow_user=False)
     participant = validate_role(participant, allow_user=False)
-    if terminal not in TERMINAL_APPS:
-        raise ValueError(f"--terminal must be one of {', '.join(TERMINAL_APPS)}")
+    if terminal not in TERMINAL_APPS + ("electron",):
+        raise ValueError(f"--terminal must be one of {', '.join(SPAWN_TERMINAL_CHOICES)}")
     if iterm_window not in ITERM_WINDOW_MODES:
         raise ValueError(f"--iterm-window must be one of {', '.join(ITERM_WINDOW_MODES)}")
     if cli not in AGENT_CLIS:
         raise ValueError(f"--cli must be one of {', '.join(AGENT_CLIS)}")
     if cli == "claude":
-        binary = shutil.which("claude")
-        if not binary:
-            raise ValueError("the claude CLI is not on PATH")
+        claude_cmd = claude_spawn_command()
     else:
         binary = cursor_agent_binary()
         if not binary:
@@ -1536,7 +1685,7 @@ def build_spawn(
         )
     mcp_servers = slim_claude_mcp_servers(kind, workspace) if cli == "claude" else None
     if cli == "claude":
-        parts = [binary, "-n", name, "--settings", claude_spawn_settings(workspace)]
+        parts = claude_cmd + ["-n", name, "--settings", claude_spawn_settings(workspace)]
         if mcp_servers is not None:
             parts += ["--strict-mcp-config", "--mcp-config", MCP_SUBST]
         if permission_mode:
@@ -1553,15 +1702,28 @@ def build_spawn(
     # agent fails to start, keep the tab open with its error instead of
     # closing at once, which also made iTerm's `write text` time out (#96).
     command = " ".join(shlex.quote(p) for p in parts)
+    mcp_setup = ""
+    mcp_cleanup = ""
     if mcp_servers is not None:
-        # The config is built when the tab starts and read through a process
-        # substitution: no file, and no secret in the command text (#98).
-        subst = (
-            f"<({shlex.quote(sys.executable or 'python3')} "
+        # Build the slim config at tab start in a private temp file. A process
+        # substitution is not usable here: wrapper commands such as
+        # `claude-eog --onprem` are Node launchers that spawn claude with only
+        # stdin/stdout/stderr, dropping the /dev/fd/N descriptor. The file is
+        # mode 0600 and removed when the command exits, so no secret is kept
+        # in the bridge folder or in the command text (#98).
+        config_cmd = (
+            f"{shlex.quote(sys.executable or 'python3')} "
             f"{shlex.quote(os.path.join(BASE_DIR, 'bridge.py'))} mcp-config "
-            f"--kind {shlex.quote(kind)} --workspace {shlex.quote(workspace)})"
+            f"--kind {shlex.quote(kind)} --workspace {shlex.quote(workspace)}"
         )
-        command = command.replace(shlex.quote(MCP_SUBST), subst)
+        mcp_setup = (
+            'BMAD_MCP_CONFIG="$(mktemp "${TMPDIR:-/tmp}/bmad-mcp.XXXXXX")" || exit 1\n'
+            'chmod 600 "$BMAD_MCP_CONFIG"\n'
+            "trap 'rm -f \"$BMAD_MCP_CONFIG\"' EXIT\n"
+            f"{config_cmd} > \"$BMAD_MCP_CONFIG\" || exit 1\n"
+        )
+        mcp_cleanup = 'rm -f "$BMAD_MCP_CONFIG"; '
+        command = command.replace(shlex.quote(MCP_SUBST), '"$BMAD_MCP_CONFIG"')
     # The tab types only a short line that runs a script file. A long line
     # typed into a fresh login shell was sometimes never run (#99). The script
     # touches a marker first, so spawn can tell that the shell ran it.
@@ -1571,8 +1733,9 @@ def build_spawn(
         "#!/bin/bash\n"
         f": > {shlex.quote(marker_path)}\n"
         f"cd {shlex.quote(workspace)} || exit 1\n"
+        f"{mcp_setup}"
         f"{command} || "
-        "{ s=$?; echo; echo \"Agent exited with status $s. Press Enter to close.\"; read -r _; }\n"
+        f"{{ s=$?; {mcp_cleanup}echo; echo \"Agent exited with status $s. Press Enter to close.\"; read -r _; }}\n"
     )
     line = f"bash {shlex.quote(script_path)}; exit"
     window_id = 0
@@ -1618,13 +1781,15 @@ def build_spawn(
             '  return (id of targetWindow as text) & " " & (unique id of newSession)\n'
             "end tell"
         )
-    else:
+    elif terminal == "terminal":
         script = (
             'tell application "Terminal"\n'
             "  activate\n"
             f"  do script {_applescript_string(line)}\n"
             "end tell"
         )
+    else:
+        script = ""
     return {
         "participant": participant, "kind": kind, "name": name, "terminal": terminal,
         "cli": cli, "iterm_window": iterm_window if terminal == "iterm" else None,
@@ -1646,6 +1811,26 @@ def run_spawn(plan: dict) -> None:
     fd = os.open(plan["script_path"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(plan["shell"])
+    if plan.get("terminal") == "electron":
+        meta = electron_request("POST", "/spawn", {
+            "script_path": plan["script_path"],
+            "cwd": plan["workspace"],
+            "title": plan["name"],
+            "participant": plan["participant"],
+            "kind": plan["kind"],
+            "cli": plan.get("cli") or "claude",
+        }, timeout=10.0)
+        if not meta or not isinstance(meta.get("id"), str):
+            raise ValueError(
+                "the BMAD Comms desktop app did not accept the terminal; is it still running?"
+            )
+        try:
+            wait_for_spawn_start(plan, "")
+        except ValueError:
+            electron_request("POST", "/kill", {"id": meta["id"]}, timeout=3.0)
+            raise
+        remember_electron_terminal(plan["participant"], meta["id"], plan.get("cli") or "claude")
+        return
     result = subprocess.run(
         ["osascript", "-e", plan["applescript"]], capture_output=True, text=True, timeout=30
     )
@@ -1698,8 +1883,48 @@ def _write_iterm_sessions(sessions: dict) -> None:
     os.replace(tmp, ITERM_SESSIONS_FILE)
 
 
+def read_electron_terminals() -> dict:
+    """participant id -> {"terminal": desktop app terminal id, "cli": claude|cursor}."""
+    try:
+        with open(ELECTRON_TERMINALS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    out = {}
+    for k, v in (data.items() if isinstance(data, dict) else []):
+        if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("terminal"), str):
+            out[k] = {"terminal": v["terminal"], "cli": v.get("cli") if v.get("cli") in AGENT_CLIS else "claude"}
+    return out
+
+
+def remember_electron_terminal(participant: str, terminal_id: str, cli: str) -> None:
+    try:
+        entries = read_electron_terminals()
+        entries = {k: v for k, v in entries.items() if v["terminal"] != terminal_id}
+        entries[participant] = {"terminal": terminal_id, "cli": cli}
+        _write_electron_terminals(entries)
+    except OSError:
+        pass
+
+
+def _write_electron_terminals(entries: dict) -> None:
+    tmp = f"{ELECTRON_TERMINALS_FILE}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(entries, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, ELECTRON_TERMINALS_FILE)
+
+
+def _take_electron_terminal(participant: str) -> dict | None:
+    entries = read_electron_terminals()
+    entry = entries.pop(participant, None)
+    if entry:
+        _write_electron_terminals(entries)
+    return entry
+
+
 def close_agent_tabs(participants, delay: int = 15) -> list[str]:
-    """Close the iTerm tabs of agents that were kicked, cleared or replaced.
+    """Close the terminals of agents that were kicked, cleared or replaced.
 
     BC-055 closed only tabs that `spawn` opened; BC-060 also closes tabs of
     agents the owner started by hand, because `join` records the iTerm session
@@ -1708,16 +1933,25 @@ def close_agent_tabs(participants, delay: int = 15) -> list[str]:
     presses Esc (which stops a running turn and declines, never approves, an
     open prompt), quits the agent (`/exit` for Claude, Ctrl+D twice for
     Cursor), and when only the shell is left in the tab types `exit`, which
-    closes it. Never raises.
+    closes it. Desktop app terminals (spawned by `spawn`) are simply closed
+    through the app's terminal host. Never raises.
     """
     try:
         sessions = read_iterm_sessions()
-        targets = {p: sessions[p] for p in participants if p in sessions}
+        electrons = read_electron_terminals()
+        targets = {}
+        for p in participants:
+            if p in sessions:
+                targets[p] = sessions[p]
+            elif p in electrons:
+                targets[p] = {"electron": electrons[p]["terminal"], "cli": electrons[p]["cli"]}
         if not targets:
             return []
-        for pid in targets:
+        for pid in participants:
             sessions.pop(pid, None)
+            electrons.pop(pid, None)
         _write_iterm_sessions(sessions)
+        _write_electron_terminals(electrons)
         return close_tabs_for(targets, delay)
     except (OSError, ValueError):
         return []
@@ -1808,7 +2042,11 @@ def cmd_close_tabs(args: argparse.Namespace) -> int:
         return 2
     time.sleep(max(0, args.delay))
     for pid, info in (targets.items() if isinstance(targets, dict) else []):
-        if isinstance(info, dict) and isinstance(info.get("session"), str):
+        if isinstance(info, dict) and isinstance(info.get("electron"), str):
+            reply = electron_request("POST", "/kill", {"id": info["electron"]}, timeout=5.0)
+            ok = bool(reply and reply.get("ok"))
+            print(f"{pid}: {'electron terminal closed' if ok else 'electron terminal already closed or app not running'}", flush=True)
+        elif isinstance(info, dict) and isinstance(info.get("session"), str):
             print(f"{pid}: {close_tab_now(info['session'], info.get('cli') or 'claude')}", flush=True)
     return 0
 
@@ -1823,12 +2061,14 @@ def _take_iterm_session(participant: str) -> dict | None:
 
 def _spawn_args(args: argparse.Namespace, participant: str, kind: str, handover: str | None) -> dict:
     workspace = os.path.abspath(os.path.expanduser(args.workspace or os.getcwd()))
+    requested = getattr(args, "terminal", None) or "auto"
+    terminal = resolve_terminal(requested, explicit=(requested == "electron"))
     return build_spawn(
         kind,
         participant,
         args.name or DEFAULT_NAMES.get(kind) or participant,
         workspace,
-        terminal=args.terminal,
+        terminal=terminal,
         permission_mode=args.permission_mode,
         effort=getattr(args, "effort", None),
         handover=handover,
@@ -1854,7 +2094,7 @@ def cmd_spawn(args: argparse.Namespace) -> int:
             args.sender, "all", "update",
             f"Started {plan['name']} as {plan['participant']} in a new terminal"
             f"{' with the Cursor CLI' if args.cli == 'cursor' else ''}. It will join shortly.",
-            details={"spawned": plan["participant"], "kind": kind, "terminal": args.terminal,
+            details={"spawned": plan["participant"], "kind": kind, "terminal": plan["terminal"],
                      "cli": args.cli, "cli_reason": getattr(args, "cli_reason", None),
                      "handover": args.handover},
         )
@@ -1934,6 +2174,7 @@ def cmd_swap(args: argparse.Namespace) -> int:
         # BC-061: start the new agent first. If that fails, the old agent
         # stays in the chat and nothing is kicked, cleared or deleted.
         old_tab = None if self_swap else _take_iterm_session(old)
+        old_electron = None if self_swap else _take_electron_terminal(old)
         if new_handover:
             os.makedirs(os.path.dirname(new_handover), exist_ok=True)
             with open(new_handover, "w", encoding="utf-8") as fh:
@@ -1943,11 +2184,14 @@ def cmd_swap(args: argparse.Namespace) -> int:
         except (ValueError, subprocess.SubprocessError):
             if old_tab:
                 remember_iterm_session(old, old_tab["session"], old_tab["cli"])
+            if old_electron:
+                remember_electron_terminal(old, old_electron["terminal"], old_electron["cli"])
             raise
         if not self_swap:
             # With the same id, the new tab is now recorded under `old`; keep
             # it out of the kick so only the old agent's tab is closed.
             new_tab = _take_iterm_session(old) if new_id == old else None
+            new_electron = _take_electron_terminal(old) if new_id == old else None
             if keep_messages:
                 record_message(args.sender, old, "kick",
                                f"Swapping heads: {new_id} takes over from {old}. Stop listening.",
@@ -1957,8 +2201,15 @@ def cmd_swap(args: argparse.Namespace) -> int:
             forget_agent_session(old)
             if new_tab:
                 remember_iterm_session(new_id, new_tab["session"], new_tab["cli"])
+            if new_electron:
+                remember_electron_terminal(new_id, new_electron["terminal"], new_electron["cli"])
+            close_targets = {}
             if old_tab:
-                close_tabs_for({old: old_tab})
+                close_targets[old] = old_tab
+            if old_electron:
+                close_targets[old] = {"electron": old_electron["terminal"], "cli": old_electron["cli"]}
+            if close_targets:
+                close_tabs_for(close_targets)
             if args.clean:
                 folder = os.path.join(base, "artifacts", old)
                 if os.path.isdir(folder):
@@ -1978,7 +2229,7 @@ def cmd_swap(args: argparse.Namespace) -> int:
         record_message(
             args.sender, "all", "update",
             f"Swapped heads: {plan['name']} ({new_id}) is starting in a new terminal and takes over from {old}.",
-            details={"swap": True, "old": old, "new": new_id, "kind": kind, "steps": steps,
+            details={"swap": True, "old": old, "new": new_id, "kind": kind, "terminal": plan["terminal"], "steps": steps,
                      "handover": os.path.relpath(new_handover, base) if new_handover else None},
         )
     except (ValueError, subprocess.SubprocessError) as exc:
@@ -2100,7 +2351,7 @@ def cmd_kick(args: argparse.Namespace) -> int:
             if waiting:
                 print(json.dumps(waiting, indent=2))
                 return 0
-        had_tab = target in read_iterm_sessions()
+        had_tab = target in read_iterm_sessions() or target in read_electron_terminals()
         handover = None if args.no_handover else write_auto_handover(target, args.sender, args.reason or "")
         existing = os.path.join("artifacts", target, "HANDOVER.md")
         record = record_message(
@@ -2113,7 +2364,7 @@ def cmd_kick(args: argparse.Namespace) -> int:
         return 2
     print(json.dumps({"kicked": target, "seq": record["seq"],
                       "handover": record["details"]["handover"],
-                      "tab": "closes in about 15 seconds" if had_tab else "no iTerm tab recorded for it"}, indent=2))
+                      "tab": "closes in about 15 seconds" if had_tab else "no terminal recorded for it"}, indent=2))
     return 0
 
 
@@ -4480,6 +4731,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                         "ok": True,
                         "bridge_dir": BASE_DIR,
                         "port": self.server.server_port,
+                        "workspace": bridge_workspace(),
                     }
                 )
                 return
@@ -4494,6 +4746,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return
             if parsed.path == "/api/whisper-settings":
                 self._json(public_whisper_settings(read_whisper_settings()))
+                return
+            if parsed.path == "/api/terminal-target":
+                self._json(terminal_target_status())
                 return
             if parsed.path == "/api/transcripts":
                 self._json(read_transcripts())
@@ -4568,6 +4823,32 @@ def cmd_serve(args: argparse.Namespace) -> int:
                     self._json({"error": str(exc)}, code=500)
                     return
                 self._json(public_whisper_settings(settings))
+                return
+            if parsed.path == "/api/terminal-target":
+                payload, err = self._read_json(20_000)
+                if err:
+                    self._json({"error": err}, code=400)
+                    return
+                try:
+                    write_terminal_target(str(payload.get("target") or ""))
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                except OSError as exc:
+                    self._json({"error": str(exc)}, code=500)
+                    return
+                self._json(terminal_target_status())
+                return
+            if parsed.path == "/api/terminal/new":
+                try:
+                    info = create_desktop_shell()
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, code=400)
+                    return
+                except OSError as exc:
+                    self._json({"error": str(exc)}, code=500)
+                    return
+                self._json(info)
                 return
             if parsed.path == "/api/tts":
                 payload, err = self._read_json(20_000)
@@ -4897,8 +5178,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--name", default=None, help="Display name, e.g. 'Amelia (story 7.3)'")
         p.add_argument("--kind", default=None, help="Role kind (fixer, tester, orchestrator, sys-admin, ...)")
         p.add_argument("--workspace", default=None, help="Folder the new agent works in (default: cwd)")
-        p.add_argument("--terminal", default=default_terminal(), choices=TERMINAL_APPS,
-                       help="Default: iterm when installed, else terminal")
+        p.add_argument("--terminal", default=None, choices=SPAWN_TERMINAL_CHOICES,
+                       help="auto (default): the chat's Terminals setting (desktop app when it is "
+                            "running, else iTerm/Terminal); electron: the desktop app; "
+                            "iterm: iTerm; terminal: Terminal.app")
         p.add_argument("--iterm-window", default="chat", choices=ITERM_WINDOW_MODES,
                        help="iTerm: chat = a new tab in this chat's window (default); new = a new window")
         p.add_argument("--cli", default="auto", choices=("auto",) + AGENT_CLIS,

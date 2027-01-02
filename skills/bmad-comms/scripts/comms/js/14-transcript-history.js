@@ -19,6 +19,11 @@ const fmtTranscriptDate = (iso) => {
 
 const renderTranscripts = () => {
   historyCount.textContent = transcripts.length ? `(${transcripts.length})` : "";
+  const tabCount = $("transcriptTabCount");
+  if (tabCount) {
+    tabCount.hidden = !transcripts.length;
+    tabCount.textContent = String(transcripts.length);
+  }
   clearTranscriptsBtn.disabled = !transcripts.length;
   if (!transcripts.length) {
     historyList.innerHTML = '<p class="hint">No transcriptions yet. Each recording you transcribe is saved here.</p>';
