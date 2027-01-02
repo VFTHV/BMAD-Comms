@@ -2,6 +2,14 @@
 
 Technical history of skill, chat UI, and bridge changes. [GitHub issues](https://github.com/VFTHV/BMAD-Comms/issues) track requested work; this file records what landed. Older entries name tickets `BC-NNN`; that is issue `#NNN`.
 
+## 2027-01-02 — Terminal tab squashes in short panels; prompt stays visible
+
+- **Date:** 2027-01-02
+- **Tickets:** none (owner request, chat message #442; GitHub issue creation blocked by auto mode)
+- **Files:** `scripts/comms/css/bottom-panel.css`, `scripts/comms/css/responsive.css`, `CHANGELOG.md`
+- **Title:** Lower the terminal pane minimum height from 260px to 90px (phone 280px → 110px)
+- **Body:** `.panel-terminal` had `min-height: 260px`, so when the bottom panel was dragged shorter the terminal view overflowed the panel body (overflow hidden) and the xterm pane's bottom row — the input prompt line — was pushed below the visible area. The minimum is now 90px (65% smaller; 110px on phones, previously 280px), so the pane shrinks with the panel: FitAddon's ResizeObserver on `#terminalStage` drops rows and the prompt line stays visible while the content stays at the bottom.
+
 ## 2027-01-02 — Per-chat desktop terminals; hotkeys in tooltips
 
 - **Date:** 2027-01-02

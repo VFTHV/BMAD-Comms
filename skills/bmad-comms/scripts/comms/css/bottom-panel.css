@@ -152,12 +152,15 @@
 .panel-chat { overflow: hidden; }
 
 /* Terminal view: VS Code/Cursor-like dark panel with content on the left and
-   the terminal list on the right. */
+   the terminal list on the right. The minimum height is kept small (it was
+   260px) so that when the panel is dragged shorter the terminal squashes and
+   FitAddon drops rows while the prompt line stays visible; a tall minimum made
+   the pane overflow and pushed the prompt below the visible area. */
 .panel-terminal {
   overflow: hidden;
   background: #1e1e1e;
   color: #cccccc;
-  min-height: 260px;
+  min-height: 90px;
 }
 .terminal-layout {
   display: flex;
