@@ -34,6 +34,9 @@ The app can host agent terminals itself (xterm.js in the page, real PTYs via
 is shown only inside the desktop app. Tabs are multi-select: click several to
 show their panes side by side, drag a tab to reorder them, and drag the
 divider between panes to resize. The arrangement is saved per window.
+The terminal daemon is shared by every chat, but the Terminal tab lists only
+the terminals that belong to the chat being viewed (the chat's bridge records
+their ids in `.chat_terminals.json` and serves them at `/api/chat-terminals`).
 
 Terminals are owned by a **detached background daemon**, not by the window
 process, so they survive closing the app, quitting it or replacing the app

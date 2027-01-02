@@ -1312,6 +1312,8 @@ TERMINAL_TARGET_FILE = os.path.join(BASE_DIR, ".terminal.json")
 TERMINAL_HOST_FILE = os.path.join(os.path.expanduser("~/.bmad-comms"), "terminal_host.json")
 # participant id -> {"terminal": desktop app terminal id, "cli": claude|cursor}.
 ELECTRON_TERMINALS_FILE = os.path.join(BASE_DIR, ".electron_terminals.json")
+# Desktop app terminal ids that belong to this chat (spawned agents and '+' shells).
+CHAT_TERMINALS_FILE = os.path.join(BASE_DIR, ".chat_terminals.json")
 
 
 def default_terminal() -> str:
@@ -1411,6 +1413,7 @@ def create_desktop_shell() -> dict:
     }, timeout=10.0)
     if not isinstance(meta, dict) or not isinstance(meta.get("id"), str):
         raise ValueError("the BMAD Comms desktop app did not accept the terminal; is it still running?")
+    remember_chat_terminal(meta["id"])
     return {"id": meta["id"], "title": meta.get("title") or title}
 
 
@@ -1871,6 +1874,7 @@ def run_spawn(plan: dict) -> None:
             electron_request("POST", "/kill", {"id": meta["id"]}, timeout=3.0)
             raise
         remember_electron_terminal(plan["participant"], meta["id"], plan.get("cli") or "claude")
+        remember_chat_terminal(meta["id"])
         return
     result = subprocess.run(
         ["osascript", "-e", plan["applescript"]], capture_output=True, text=True, timeout=30
@@ -1936,6 +1940,45 @@ def read_electron_terminals() -> dict:
         if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("terminal"), str):
             out[k] = {"terminal": v["terminal"], "cli": v.get("cli") if v.get("cli") in AGENT_CLIS else "claude"}
     return out
+
+
+def read_chat_terminals() -> list[str]:
+    """Desktop app terminal ids that belong to this chat. A chat that predates
+    the file is seeded with its already recorded agent terminals."""
+    try:
+        with open(CHAT_TERMINALS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            return [t for t in dict.fromkeys(data) if isinstance(t, str) and t]
+    except (OSError, json.JSONDecodeError):
+        pass
+    seeded = [v["terminal"] for v in read_electron_terminals().values()]
+    seeded = list(dict.fromkeys(seeded))
+    if seeded:
+        try:
+            _write_chat_terminals(seeded)
+        except OSError:
+            pass
+    return seeded
+
+
+def _write_chat_terminals(ids: list[str]) -> None:
+    tmp = f"{CHAT_TERMINALS_FILE}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(ids[-200:], fh)
+        fh.write("\n")
+    os.replace(tmp, CHAT_TERMINALS_FILE)
+
+
+def remember_chat_terminal(terminal_id: str) -> None:
+    if not isinstance(terminal_id, str) or not terminal_id:
+        return
+    try:
+        ids = [t for t in read_chat_terminals() if t != terminal_id]
+        ids.append(terminal_id)
+        _write_chat_terminals(ids)
+    except OSError:
+        pass
 
 
 def remember_electron_terminal(participant: str, terminal_id: str, cli: str) -> None:
@@ -4825,6 +4868,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return
             if parsed.path == "/api/terminal-target":
                 self._json(terminal_target_status())
+                return
+            if parsed.path == "/api/chat-terminals":
+                self._json({"ids": read_chat_terminals()})
                 return
             if parsed.path == "/api/transcripts":
                 self._json(read_transcripts())

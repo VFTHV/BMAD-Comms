@@ -106,6 +106,20 @@ const hotkeyMatches = (ev, spec) => {
   return ev.key.toLowerCase() === key;
 };
 
+const updateRecordTooltips = () => {
+  const record = whisperSettings.hotkeys.record || "Control+R";
+  const pause = whisperSettings.hotkeys.pause || "Control+P";
+  const tip = (id, text) => {
+    const el = $(id);
+    if (el) el.title = text;
+  };
+  tip("recordBtn", `Start recording (${record})`);
+  tip("stopRecordBtn", `Stop recording (${record})`);
+  tip("pauseRecordBtn", `Pause recording (${pause})`);
+  tip("playRecordBtn", `Resume recording (${pause})`);
+  tip("cancelRecordBtn", "Cancel and discard this recording (Esc)");
+};
+
 const loadWhisperSettings = async () => {
   try {
     const data = await getJson("/api/whisper-settings");
@@ -120,6 +134,7 @@ const loadWhisperSettings = async () => {
     $("hotkeyPause").value = whisperSettings.hotkeys.pause || "Control+P";
     $("whisperApiKey").placeholder = whisperSettings.hasKey ? "saved on this machine" : "sk-...";
   } catch {}
+  updateRecordTooltips();
 };
 
 const setRecordUi = () => {

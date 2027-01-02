@@ -233,8 +233,27 @@ const ensureTerminalView = async (info) => {
   }
 };
 
+// The desktop daemon is shared by every chat, so the Terminal tab shows only
+// the terminals recorded for this chat: /api/chat-terminals returns their ids
+// (bridge.py keeps .chat_terminals.json). Until the ids load (or on an older
+// server without the endpoint) every daemon terminal is shown.
+let chatTerminalIds = null;
+let lastDaemonTerminals = [];
+
+const loadChatTerminalIds = async () => {
+  try {
+    const data = await getJson("/api/chat-terminals");
+    if (data && Array.isArray(data.ids)) chatTerminalIds = new Set(data.ids);
+  } catch {
+    // keep what we had; null means show all
+  }
+};
+
 const applyTerminals = (list) => {
-  terminalsState = Array.isArray(list) ? list : [];
+  lastDaemonTerminals = Array.isArray(list) ? list : [];
+  terminalsState = chatTerminalIds
+    ? lastDaemonTerminals.filter((info) => info && chatTerminalIds.has(info.id))
+    : lastDaemonTerminals;
   const ids = new Set(terminalsState.map((info) => info.id));
   [...terminalViews.keys()].forEach((id) => {
     if (!ids.has(id)) disposeTerminalView(id);
@@ -280,6 +299,7 @@ const createShellTerminal = async () => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.id) throw new Error(data.error || `HTTP ${res.status}`);
     const list = await terminalDesktop.terminals.list();
+    await loadChatTerminalIds();
     applyTerminals(list);
     selectTerminal(data.id);
   } catch (err) {
@@ -296,8 +316,8 @@ const createShellTerminal = async () => {
 
 const terminalsOnShow = () => {
   if (!terminalDesktop) return;
-  terminalDesktop.terminals
-    .list()
+  loadChatTerminalIds()
+    .then(() => terminalDesktop.terminals.list())
     .then(applyTerminals)
     .catch(() => {});
   requestAnimationFrame(() => {
@@ -321,9 +341,12 @@ const initTerminals = () => {
   });
   terminalDesktop.terminals.onChanged((payload) => {
     applyTerminals(payload && payload.terminals);
+    loadChatTerminalIds()
+      .then(() => applyTerminals(lastDaemonTerminals))
+      .catch(() => {});
   });
-  terminalDesktop.terminals
-    .list()
+  loadChatTerminalIds()
+    .then(() => terminalDesktop.terminals.list())
     .then(applyTerminals)
     .catch(() => {});
   const newBtn = $("newTerminalBtn");
